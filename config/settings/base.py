@@ -408,6 +408,11 @@ PROCRASTINATE_IMPORT_PATHS = [
 # django-rest-framework - https://www.django-rest-framework.org/api-guide/settings/
 REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
+    "DEFAULT_PARSER_CLASSES": [
+        "common.parsers.SafeJSONParser",
+        "rest_framework.parsers.FormParser",
+        "rest_framework.parsers.MultiPartParser",
+    ],
     "DEFAULT_THROTTLE_CLASSES": [
         # 不用 DRF 内置的 AnonRateThrottle：其默认取 IP 逻辑会把整条
         # X-Forwarded-For 当作限流身份，调用方换个头即换一个桶。
