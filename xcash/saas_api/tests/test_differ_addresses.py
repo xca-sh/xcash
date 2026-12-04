@@ -88,11 +88,12 @@ class TestDifferAddressCreate:
         ("chain_type", "address"),
         [
             ("evm", "0x0000000000000000000000000000000000000000"),
+            ("evm", "0x000000000000000000000000000000000000dEaD"),
             ("tron", "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb"),
         ],
     )
-    def test_create_rejects_null_address(self, client, project, chain_type, address):
-        # 零地址格式合法但转入即销毁：登记后全网代币销毁都会被扫描成入账。
+    def test_create_rejects_burn_address(self, client, project, chain_type, address):
+        # 销毁地址格式合法但转入即销毁：登记后全网代币销毁都会被扫描成入账。
         response = client.post(
             _list_url(project),
             data={"chain_type": chain_type, "address": address},

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Xcash 1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 00:25+0800\n"
+"POT-Creation-Date: 2026-12-05 00:35+0800\n"
 "PO-Revision-Date: 2025-09-27 02:10+0000\n"
 "Last-Translator: AI Translator <translate@xcash.com>\n"
 "Language-Team: English <team@xcash.com>\n"
@@ -1990,8 +1990,8 @@ msgid "Tron 钱包直收地址必须是 Base58 地址"
 msgstr "Адрес прямой выплаты Tron-кошелька должен быть в формате Base58"
 
 #: xcash/invoices/models.py:136
-msgid "钱包直收地址不能是零地址"
-msgstr "Прямой адрес кошелька не может быть нулевым адресом"
+msgid "钱包直收地址不能是销毁地址"
+msgstr "Прямой адрес кошелька не может быть адресом сжигания"
 
 #: xcash/invoices/models.py:140
 msgid "钱包直收地址已被收款归集地址占用"

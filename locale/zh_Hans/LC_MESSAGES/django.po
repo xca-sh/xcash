@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 00:25+0800\n"
+"POT-Creation-Date: 2026-12-05 00:35+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1908,8 +1908,8 @@ msgid "Tron 钱包直收地址必须是 Base58 地址"
 msgstr "Tron 钱包直收地址必须是 Base58 地址"
 
 #: xcash/invoices/models.py:136
-msgid "钱包直收地址不能是零地址"
-msgstr "钱包直收地址不能是零地址"
+msgid "钱包直收地址不能是销毁地址"
+msgstr "钱包直收地址不能是销毁地址"
 
 #: xcash/invoices/models.py:140
 msgid "钱包直收地址已被收款归集地址占用"
