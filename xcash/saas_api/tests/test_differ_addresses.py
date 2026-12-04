@@ -84,6 +84,24 @@ class TestDifferAddressCreate:
         assert response.status_code == 400
         assert not DifferRecipientAddress.objects.filter(project=project).exists()
 
+    @pytest.mark.parametrize(
+        ("chain_type", "address"),
+        [
+            ("evm", "0x0000000000000000000000000000000000000000"),
+            ("tron", "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb"),
+        ],
+    )
+    def test_create_rejects_null_address(self, client, project, chain_type, address):
+        # 零地址格式合法但转入即销毁：登记后全网代币销毁都会被扫描成入账。
+        response = client.post(
+            _list_url(project),
+            data={"chain_type": chain_type, "address": address},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=AUTH_HEADER,
+        )
+        assert response.status_code == 400
+        assert not DifferRecipientAddress.objects.filter(project=project).exists()
+
     def test_create_rejects_address_chain_type_mismatch(self, client, project):
         # EVM checksum 地址填到 tron 链类型上：base58 校验不过 → 400
         response = client.post(

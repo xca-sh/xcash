@@ -19,6 +19,7 @@ from common.tron_codec import TronAddressCodec
 logger = structlog.get_logger()
 
 
+from chains.constants import NULL_ADDRESSES
 from chains.models import ChainType
 from chains.models import VaultSlot
 from chains.models import VaultSlotUsage
@@ -129,6 +130,10 @@ class DifferRecipientAddress(models.Model):
             self.address
         ):
             raise ValidationError({"address": _("Tron 钱包直收地址必须是 Base58 地址")})
+        if self.address in NULL_ADDRESSES:
+            # 零地址格式合法（checksum / Base58 均通过），但转入即销毁，不可能收款；
+            # 登记后链上每笔代币销毁都会被扫描成入账。
+            raise ValidationError({"address": _("钱包直收地址不能是零地址")})
         if Project.objects.filter(
             Q(evm_vault=self.address) | Q(tron_vault=self.address)
         ).exists():

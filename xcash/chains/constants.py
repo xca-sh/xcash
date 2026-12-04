@@ -28,6 +28,15 @@ class ChainType(models.TextChoices):
 
 EVM_UNKNOWN_SOURCE_ADDRESS = "0x0000000000000000000000000000000000000000"
 
+# 各链零地址：没有私钥，转入即销毁（如 CCTP 跨链销毁 USDC），永远不可能是任何人的收款地址。
+# 若被登记为业务收款地址，链上每笔代币销毁都会被扫描成入账，入账量与 RPC 量随全网销毁量放大。
+NULL_ADDRESSES = frozenset(
+    {
+        "0x0000000000000000000000000000000000000000",
+        "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb",
+    }
+)
+
 
 @dataclass(frozen=True)
 class ChainSpec:

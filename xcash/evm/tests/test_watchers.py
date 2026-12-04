@@ -129,6 +129,26 @@ class EvmTokenRegistryCacheTests(TestCase):
 
         self.assertEqual(owned_addresses, frozenset({differ_address}))
 
+    def test_candidate_lookup_ignores_legacy_null_differ_address(self):
+        # 校验收紧前写入的零地址直收行：销毁日志（to=0x0）不得被识别为入账。
+        null_address = "0x0000000000000000000000000000000000000000"
+        DifferRecipientAddress.objects.bulk_create(
+            [
+                DifferRecipientAddress(
+                    project=self.project,
+                    chain_type=ChainType.EVM,
+                    address=null_address,
+                )
+            ]
+        )
+
+        owned_addresses = load_owned_addresses_for_candidates(
+            chain=self.chain,
+            addresses={null_address},
+        )
+
+        self.assertEqual(owned_addresses, frozenset())
+
     def test_candidate_lookup_excludes_non_candidate_addresses(self):
         owned_addresses = load_owned_addresses_for_candidates(
             chain=self.chain,

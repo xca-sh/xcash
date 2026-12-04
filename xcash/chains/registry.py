@@ -25,6 +25,8 @@ from typing import Protocol
 
 from django.core.exceptions import ImproperlyConfigured
 
+from chains.constants import NULL_ADDRESSES
+
 if TYPE_CHECKING:
     from chains.adapters import AdapterInterface
     from chains.constants import VaultSlotContractAddresses
@@ -172,7 +174,12 @@ def register_recipient_address_source(source: RecipientAddressSource) -> None:
 
 
 def match_recipient_addresses(*, chain: Chain, candidates: set[str]) -> set[str]:
-    """返回候选地址中属于任一已登记业务收款地址来源的部分。"""
+    """返回候选地址中属于任一已登记业务收款地址来源的部分。
+
+    零地址恒不参与匹配：转入零地址是代币销毁而非付款。即使存量数据里有零地址被登记
+    为收款地址（校验收紧前写入），也不会把全网销毁扫描成入账。
+    """
+    candidates = candidates - NULL_ADDRESSES
     if not candidates:
         return set()
     matched: set[str] = set()
