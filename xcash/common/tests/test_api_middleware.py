@@ -140,6 +140,17 @@ class XcashApiMiddlewareTests(TestCase):
         self.assertIs(first, self.passed)
         self.assert_rejected(replay, ErrorCode.REPLAY_ATTACK)
 
+    @override_settings(DEBUG=False)
+    def test_malformed_timestamp_is_rejected_as_expired_not_500(self):
+        # 生产实测扫描器发来的畸形时间戳：Unicode 上标数字通过 isdigit 却无法 int()，
+        # 5000 位数字串超出 int 转换位数上限；两者都必须按 EXPIRED 拒绝而非抛异常。
+        for timestamp in ("²", "１２３", "9" * 5000):
+            with self.subTest(timestamp=timestamp[:8]):
+                self.assert_rejected(
+                    self.middleware(self.signed_request(timestamp=timestamp)),
+                    ErrorCode.EXPIRED,
+                )
+
     def test_non_utf8_body_is_rejected_as_parameter_error(self):
         # 非 UTF-8 请求体在鉴权前就无法拼签名原文，应返回明确的参数错误而不是 500。
         response = self.client.post(

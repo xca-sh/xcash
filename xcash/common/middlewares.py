@@ -175,10 +175,16 @@ class XcashMiddleware:
             request
         )
 
-    @staticmethod
-    def _parse_timestamp(request: HttpRequest) -> int:
+    # 只接受 ASCII 数字且限制位数：str.isdigit() 会放行 '²'、全角数字等 Unicode 数字，
+    # int() 解析时抛 ValueError；超长数字串（>4300 位）同样触发 int 位数上限异常。
+    # 两者都曾在鉴权入口冒成 500。16 位远超任何合法秒级/毫秒级时间戳。
+    TIMESTAMP_PATTERN = re.compile(r"[0-9]{1,16}")
+
+    @classmethod
+    def _parse_timestamp(cls, request: HttpRequest) -> int:
+        """解析请求头时间戳；格式非法统一返回 0，由 check_project 按 EXPIRED 拒绝。"""
         timestamp = request.headers.get(TIMESTAMP_HEADER, "0")
-        if isinstance(timestamp, str) and timestamp.isdigit():
+        if isinstance(timestamp, str) and cls.TIMESTAMP_PATTERN.fullmatch(timestamp):
             return int(timestamp)
         return 0
 
