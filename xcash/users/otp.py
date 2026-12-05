@@ -1,13 +1,18 @@
 """后台登录两步验证（TOTP）核心逻辑。
 
+两步验证是【可选】的：未绑定的账号仅凭密码登录；绑定后登录必须再过验证码。
+
 登录状态机（全部记录在服务端 session 中）：
-1. 密码校验通过 → 只写入「待验证用户」，不调用 auth_login，此时会话仍是匿名的；
-2. 用户已绑定 TOTP → 验证页；未绑定 → 绑定页（密钥暂存 session，确认一次验证码后才落库）；
+1. 密码校验通过 → 未绑定 TOTP 的账号直接登录；
+2. 已绑定 → 只写入「待验证用户」，不调用 auth_login，此时会话仍是匿名的，跳到验证页；
 3. 验证码通过 → auth_login 建立真正的登录态，并在 session 写入「OTP 指纹」。
 
-OTP 指纹 = salted_hmac(当前密钥密文)。中间件每次请求比对指纹：
-- 任何绕过本流程得到的登录态（admin 自带登录视图、上线前遗留的旧会话等）都没有指纹；
-- 管理员重置 / 用户重新绑定后密文改变，旧会话的指纹随之失效。
+绑定入口在登录后的账户菜单里：密钥暂存 session，确认一次验证码后才落库，
+同时给当前会话写入指纹，绑定者本人不会被踢出。
+
+OTP 指纹 = salted_hmac(当前密钥密文)。对已绑定账号，中间件每次请求比对指纹：
+- 任何绕过本流程得到的登录态（admin 自带登录视图、绑定前登录的其他会话等）都没有指纹；
+- 用户重新绑定后密文改变，旧会话的指纹随之失效。
 """
 
 from __future__ import annotations
@@ -137,7 +142,7 @@ def bind_totp(user_id: int, secret: str, token: str) -> bool:
 
 
 def reset_totp(user: User) -> None:
-    """清空密钥：该用户现有会话的 OTP 指纹立即失效，下次登录强制重新绑定。"""
+    """清空密钥（丢失验证器时的兜底）：该账号退回仅凭密码登录，可在账户菜单里重新绑定。"""
     User.objects.filter(pk=user.pk).update(
         totp_secret_encrypted="", totp_last_used_step=None
     )
@@ -170,9 +175,10 @@ def session_fingerprint(user: User) -> str:
 
 
 def is_session_otp_verified(request) -> bool:
+    """会话是否满足两步验证要求：未绑定的账号不要求 OTP，已绑定的必须带有效指纹。"""
     user = request.user
     if not user.has_totp:
-        return False
+        return True
     return constant_time_compare(
         request.session.get(VERIFIED_SESSION_KEY, ""), session_fingerprint(user)
     )
@@ -210,17 +216,17 @@ def get_setup_secret(request) -> str:
     return secret
 
 
-def redirect_to_otp_step(user: User):
-    return redirect("users:otp_verify" if user.has_totp else "users:otp_setup")
+def mark_session_verified(request, user: User) -> None:
+    request.session[VERIFIED_SESSION_KEY] = session_fingerprint(user)
 
 
 def complete_login(request, user: User):
-    """OTP 通过后才真正登录；auth_login 会轮换 session key，防会话固定。"""
+    """密码（及已绑定时的 OTP）通过后才真正登录；auth_login 会轮换 session key，防会话固定。"""
     next_path = safe_next_path(request.session.get(PENDING_NEXT_SESSION_KEY))
     # 绑定刚刚写入了新密文，调用方手里的实例可能是旧的；指纹必须按库里的最新密文计算。
     user = User.objects.get(pk=user.pk)
     auth_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-    request.session[VERIFIED_SESSION_KEY] = session_fingerprint(user)
+    mark_session_verified(request, user)
     for key in (PENDING_USER_SESSION_KEY, PENDING_NEXT_SESSION_KEY):
         request.session.pop(key, None)
     request.session.pop(SETUP_SECRET_SESSION_KEY, None)
@@ -228,20 +234,23 @@ def complete_login(request, user: User):
 
 
 def downgrade_unverified_session(request):
-    """把「已登录但未完成 OTP」的会话降级为待验证状态，并跳到验证 / 绑定页。"""
+    """把「已绑定 TOTP 但会话未完成 OTP」的登录态降级为待验证状态，并跳到验证页。"""
     user = request.user
     next_path = request.get_full_path() if request.method == "GET" else ""
     auth_logout(request)
     set_pending_user(request, user=user, next_path=next_path)
-    return redirect_to_otp_step(user)
+    return redirect("users:otp_verify")
 
 
 def otp_ratelimit_key(request, *_args, **_kwargs) -> str:
-    """按待验证用户限流：攻击者换 IP、换会话都落在同一个桶里。
+    """按用户限流：攻击者换 IP、换会话都落在同一个桶里。
 
-    没有待验证上下文的请求会被视图直接踢回登录页，这里按 IP 兜底即可。
+    验证页取待验证用户，绑定页取已登录用户；都没有的请求会被视图直接踢回登录页，
+    这里按 IP 兜底即可。
     """
     user_id = request.session.get(PENDING_USER_SESSION_KEY)
+    if not user_id and request.user.is_authenticated:
+        user_id = request.user.pk
     if user_id:
         return f"admin-otp:user:{user_id}"
     return f"admin-otp:{get_ip_key(request)}"

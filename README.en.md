@@ -188,7 +188,7 @@ docker compose up -d
 
 The image is pulled from `ghcr.io/xca-sh/xcash` and database migrations run automatically at startup. First startup creates the admin account `admin` with the password from `DJANGO_DEFAULT_SUPERUSER_PASSWORD` in `.env`; in production, an empty password, one shorter than 12 characters, or the placeholder value makes it refuse to create the admin and abort startup.
 
-Admin login requires two-factor authentication (TOTP): on first login, scan the QR code with an authenticator app such as Google Authenticator or 1Password. If an authenticator is lost, a superuser can reset another user's 2FA from the **Admin Users** list, or run on the server:
+Admin login supports optional two-factor authentication (TOTP): after signing in, open **Two-factor authentication** in the account menu at the top right and scan the QR code with an authenticator app such as Google Authenticator or 1Password; from then on, login also asks for a code. If an authenticator is lost, a superuser can reset another user's 2FA from the **Admin Users** list (back to password-only login), or run on the server:
 
 ```bash
 docker compose exec django python manage.py reset_totp admin

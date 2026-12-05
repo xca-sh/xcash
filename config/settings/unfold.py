@@ -59,6 +59,19 @@ BASE_UNFOLD = {
             },
         ],
     },
+    # 右上角账户菜单。配置后会替换 unfold 默认的「修改密码」链接，所以要一并列出。
+    "ACCOUNT": {
+        "navigation": [
+            {
+                "title": _("修改密码"),
+                "link": reverse_lazy("admin:password_change"),
+            },
+            {
+                "title": _("两步验证"),
+                "link": reverse_lazy("users:otp_setup"),
+            },
+        ],
+    },
     "SITE_DROPDOWN": [
         {
             "icon": "home",

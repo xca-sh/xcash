@@ -170,26 +170,34 @@ class AdminOTPLoginTests(TestCase):
         self.assertEqual(response.status_code, 429)
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    # ---- 未绑定用户：强制绑定 ----
+    # ---- 未绑定用户：两步验证可选 ----
 
-    def test_unbound_user_is_forced_to_setup(self):
+    def test_unbound_user_logs_in_with_password_only(self):
         user = make_staff("unbound-a")
 
-        response = self.password_login(user)
+        response = self.password_login(user, next_path=self.changelist)
 
+        self.assertRedirects(response, self.changelist, fetch_redirect_response=False)
+        self.assertEqual(self.client.get(self.admin_index).status_code, 200)
+        # 未绑定用户没有验证页可走。
         self.assertRedirects(
-            response, reverse("users:otp_setup"), fetch_redirect_response=False
+            self.client.get(reverse("users:otp_verify")),
+            self.admin_index,
+            fetch_redirect_response=False,
         )
-        # 未绑定用户不能跳过绑定页直接去验证页。
-        response = self.client.get(reverse("users:otp_verify"))
-        self.assertRedirects(
-            response, reverse("users:otp_setup"), fetch_redirect_response=False
-        )
-        self.assert_anonymous_on_admin()
 
-    def test_setup_binds_secret_and_logs_in(self):
+    def test_setup_requires_login(self):
+        response = self.client.get(reverse("users:otp_setup"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response["Location"].startswith(reverse("users:login")))
+
+    def test_setup_binds_secret_and_keeps_current_session(self):
         user = make_staff("unbound-b")
         self.password_login(user)
+        # 绑定前就已登录的另一个会话，绑定后必须被降级。
+        other = Client(REMOTE_ADDR="10.9.0.2")
+        other.force_login(user)
         self.assertEqual(self.client.get(reverse("users:otp_setup")).status_code, 200)
         secret = self.client.session[SETUP_SECRET_SESSION_KEY]
         now = timezone.now()
@@ -205,13 +213,18 @@ class AdminOTPLoginTests(TestCase):
                 reverse("users:otp_setup"), {"token": code_at(secret, now)}
             )
 
-        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, self.admin_index, fetch_redirect_response=False)
         user.refresh_from_db()
         self.assertEqual(decrypt_totp_secret(user.totp_secret_encrypted), secret)
         self.assertNotIn(secret, user.totp_secret_encrypted)
         self.assertEqual(self.client.get(self.admin_index).status_code, 200)
+        self.assertRedirects(
+            other.get(self.admin_index),
+            reverse("users:otp_verify"),
+            fetch_redirect_response=False,
+        )
 
-    def test_setup_code_cannot_be_replayed_on_verify(self):
+    def test_bound_user_needs_otp_on_next_login(self):
         user = make_staff("unbound-c")
         self.password_login(user)
         self.client.get(reverse("users:otp_setup"))
@@ -222,26 +235,41 @@ class AdminOTPLoginTests(TestCase):
         with patch("users.otp.timezone.now", return_value=now):
             self.client.post(reverse("users:otp_setup"), {"token": token})
             self.client = Client(REMOTE_ADDR="10.9.0.5")
-            self.password_login(user)
-            response = self.client.post(reverse("users:otp_verify"), {"token": token})
+            login = self.password_login(user)
+            # 绑定用过的码不能紧接着拿去验证页重放。
+            replay = self.client.post(reverse("users:otp_verify"), {"token": token})
 
-        self.assertEqual(response.status_code, 200)
+        self.assertRedirects(
+            login, reverse("users:otp_verify"), fetch_redirect_response=False
+        )
+        self.assertEqual(replay.status_code, 200)
         self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_bound_user_cannot_rebind_via_setup(self):
-        user = make_staff("bound-g", secret=generate_totp_secret())
-        self.password_login(user)
+        secret = generate_totp_secret()
+        user = make_staff("bound-g", secret=secret)
+        force_login_with_otp(self.client, user)
+        attacker_secret = generate_totp_secret()
+        session = self.client.session
+        session[SETUP_SECRET_SESSION_KEY] = attacker_secret
+        session.save()
+        now = timezone.now()
 
-        response = self.client.get(reverse("users:otp_setup"))
-
-        self.assertRedirects(
-            response, reverse("users:otp_verify"), fetch_redirect_response=False
+        self.assertTrue(
+            self.client.get(reverse("users:otp_setup")).context["otp_bound"]
         )
+        with patch("users.otp.timezone.now", return_value=now):
+            self.client.post(
+                reverse("users:otp_setup"), {"token": code_at(attacker_secret, now)}
+            )
+
+        user.refresh_from_db()
+        self.assertEqual(decrypt_totp_secret(user.totp_secret_encrypted), secret)
 
     # ---- 中间件：绕过本流程得到的登录态 ----
 
     def test_session_without_otp_is_downgraded(self):
-        """模拟 admin 自带登录视图或上线前遗留的仅密码会话。"""
+        """模拟 admin 自带登录视图得到的仅密码会话。"""
         user = make_staff("legacy-a", secret=generate_totp_secret())
         self.client.force_login(user)
 
@@ -253,20 +281,19 @@ class AdminOTPLoginTests(TestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assert_anonymous_on_admin()
 
-    def test_reset_invalidates_existing_session_and_forces_rebind(self):
+    def test_reset_falls_back_to_password_only(self):
         user = make_staff("reset-a", secret=generate_totp_secret())
         force_login_with_otp(self.client, user)
-        self.assertEqual(self.client.get(self.admin_index).status_code, 200)
 
         call_command("reset_totp", user.username)
 
-        response = self.client.get(self.admin_index)
-        self.assertRedirects(
-            response, reverse("users:otp_setup"), fetch_redirect_response=False
-        )
         user.refresh_from_db()
         self.assertFalse(user.has_totp)
         self.assertIsNone(user.totp_last_used_step)
+        self.client = Client(REMOTE_ADDR="10.9.0.3")
+        response = self.password_login(user, next_path=self.admin_index)
+        self.assertRedirects(response, self.admin_index, fetch_redirect_response=False)
+        self.assertEqual(self.client.get(self.admin_index).status_code, 200)
 
 
 class ResetTotpAdminActionTests(TestCase):

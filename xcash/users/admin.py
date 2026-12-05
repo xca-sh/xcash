@@ -112,7 +112,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         return instance.has_totp
 
     def has_reset_totp_permission(self, request):
-        # 重置 2FA 等于让该账号退回「仅凭密码 + 首次绑定」，只允许超级管理员操作。
+        # 重置 2FA 等于让该账号退回仅凭密码登录，只允许超级管理员操作。
         return request.user.is_superuser
 
     @admin.action(description=_("重置两步验证"), permissions=["reset_totp"])
@@ -122,7 +122,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
             reset_totp(user)
         self.message_user(
             request,
-            _("已重置 %(count)d 个用户的两步验证，对应账号需重新登录并绑定。")
+            _("已重置 %(count)d 个用户的两步验证，对应账号恢复为仅凭密码登录。")
             % {"count": len(users)},
         )
 

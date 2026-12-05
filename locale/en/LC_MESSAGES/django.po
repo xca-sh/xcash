@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Xcash 1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 14:54+0000\n"
+"POT-Creation-Date: 2026-12-05 15:17+0000\n"
 "PO-Revision-Date: 2025-09-27 02:10+0000\n"
 "Last-Translator: AI Translator <translate@xcash.com>\n"
 "Language-Team: English <team@xcash.com>\n"
@@ -17,33 +17,43 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: config/settings/unfold.py:73
+#: config/settings/unfold.py:66
+msgid "修改密码"
+msgstr "Change password"
+
+#: config/settings/unfold.py:70 xcash/templates/auth/otp_setup.html:26
+#: xcash/templates/auth/otp_verify.html:15 xcash/users/admin.py:110
+#: xcash/users/views.py:104 xcash/users/views.py:147
+msgid "两步验证"
+msgstr "Two-factor authentication"
+
+#: config/settings/unfold.py:86
 msgid "文档"
 msgstr "Documentation"
 
-#: config/settings/unfold.py:100
+#: config/settings/unfold.py:113
 msgid "系统"
 msgstr "System"
 
-#: config/settings/unfold.py:104 xcash/templates/admin/index.html:31
+#: config/settings/unfold.py:117 xcash/templates/admin/index.html:31
 msgid "经营看板"
 msgstr "Operations Dashboard"
 
-#: config/settings/unfold.py:109 config/settings/unfold.py:118
+#: config/settings/unfold.py:122 config/settings/unfold.py:131
 #: xcash/core/dashboard.py:814
 #: xcash/templates/admin/operational_inspection.html:24
 msgid "异常巡检"
 msgstr "Operational Inspection"
 
-#: config/settings/unfold.py:124
+#: config/settings/unfold.py:137
 msgid "系统钱包"
 msgstr "System Wallet"
 
-#: config/settings/unfold.py:129
+#: config/settings/unfold.py:142
 msgid "运行参数"
 msgstr "Runtime Settings"
 
-#: config/settings/unfold.py:136 xcash/chains/models.py:894
+#: config/settings/unfold.py:149 xcash/chains/models.py:894
 #: xcash/deposits/admin.py:122 xcash/invoices/models.py:59
 #: xcash/invoices/models.py:185 xcash/invoices/models.py:685
 #: xcash/projects/admin.py:373 xcash/projects/apps.py:8
@@ -53,124 +63,124 @@ msgstr "Runtime Settings"
 msgid "项目"
 msgstr "Project"
 
-#: config/settings/unfold.py:140
+#: config/settings/unfold.py:153
 msgid "项目列表"
 msgstr "Project List"
 
-#: config/settings/unfold.py:145 xcash/chains/models.py:901
+#: config/settings/unfold.py:158 xcash/chains/models.py:901
 #: xcash/deposits/models.py:12 xcash/projects/models.py:362
 msgid "客户"
 msgstr "Customer"
 
-#: config/settings/unfold.py:150 xcash/invoices/models.py:79
+#: config/settings/unfold.py:163 xcash/invoices/models.py:79
 #: xcash/projects/admin.py:210 xcash/projects/admin.py:211
 msgid "钱包直收地址"
 msgstr "Direct Wallet Address"
 
-#: config/settings/unfold.py:159
+#: config/settings/unfold.py:172
 msgid "账单"
 msgstr "Invoice"
 
-#: config/settings/unfold.py:163
+#: config/settings/unfold.py:176
 msgid "账单记录"
 msgstr "Invoice Records"
 
-#: config/settings/unfold.py:168
+#: config/settings/unfold.py:181
 msgid "账单合约"
 msgstr "Invoice Contracts"
 
-#: config/settings/unfold.py:177 xcash/deposits/admin.py:63
+#: config/settings/unfold.py:190 xcash/deposits/admin.py:63
 msgid "充值"
 msgstr "Deposits"
 
-#: config/settings/unfold.py:181
+#: config/settings/unfold.py:194
 msgid "充值记录"
 msgstr "Deposit Records"
 
-#: config/settings/unfold.py:186
+#: config/settings/unfold.py:199
 msgid "充值合约"
 msgstr "Deposit Contracts"
 
-#: config/settings/unfold.py:195 xcash/projects/admin.py:351
+#: config/settings/unfold.py:208 xcash/projects/admin.py:351
 #: xcash/projects/admin.py:399 xcash/webhooks/apps.py:8
 msgid "通知"
 msgstr "Notifications"
 
-#: config/settings/unfold.py:199 xcash/invoices/models.py:797
+#: config/settings/unfold.py:212 xcash/invoices/models.py:797
 msgid "通知事件"
 msgstr "Notification"
 
-#: config/settings/unfold.py:204 xcash/webhooks/models.py:135
+#: config/settings/unfold.py:217 xcash/webhooks/models.py:135
 msgid "投递日志"
 msgstr "Delivery Logs"
 
-#: config/settings/unfold.py:215 xcash/chains/apps.py:8
+#: config/settings/unfold.py:228 xcash/chains/apps.py:8
 msgid "区块链"
 msgstr "Block Chain"
 
-#: config/settings/unfold.py:219
+#: config/settings/unfold.py:232
 msgid "公链"
 msgstr "Chains"
 
-#: config/settings/unfold.py:224 xcash/deposits/models.py:17
+#: config/settings/unfold.py:237 xcash/deposits/models.py:17
 #: xcash/invoices/models.py:253
 msgid "链上转账"
 msgstr "On-chain transfer"
 
-#: config/settings/unfold.py:229 xcash/chains/admin.py:584
+#: config/settings/unfold.py:242 xcash/chains/admin.py:584
 #: xcash/chains/admin.py:585
 msgid "归集计划"
 msgstr "Sweep Schedules"
 
-#: config/settings/unfold.py:236
+#: config/settings/unfold.py:249
 msgid "EVM 上链任务"
 msgstr "EVM On-chain Tasks"
 
-#: config/settings/unfold.py:241
+#: config/settings/unfold.py:254
 msgid "Tron 上链任务"
 msgstr "Tron On-chain Tasks"
 
-#: config/settings/unfold.py:248 xcash/currencies/apps.py:8
+#: config/settings/unfold.py:261 xcash/currencies/apps.py:8
 msgid "货币"
 msgstr "Currency"
 
-#: config/settings/unfold.py:252 xcash/chains/admin.py:463
+#: config/settings/unfold.py:265 xcash/chains/admin.py:463
 #: xcash/chains/models.py:1522 xcash/currencies/admin.py:85
 #: xcash/currencies/models.py:64 xcash/currencies/models.py:257
 #: xcash/invoices/admin.py:353 xcash/invoices/models.py:215
 msgid "加密货币"
 msgstr "Crypto"
 
-#: config/settings/unfold.py:257 xcash/currencies/admin.py:151
+#: config/settings/unfold.py:270 xcash/currencies/admin.py:151
 msgid "法定货币"
 msgstr "Fiat Currency"
 
-#: config/settings/unfold.py:264 xcash/deposits/admin.py:90
+#: config/settings/unfold.py:277 xcash/deposits/admin.py:90
 #: xcash/invoices/admin.py:242
 msgid "风控"
 msgstr "Risk Control"
 
-#: config/settings/unfold.py:268
+#: config/settings/unfold.py:281
 msgid "风险评估"
 msgstr "Risk Assessments"
 
-#: config/settings/unfold.py:275
+#: config/settings/unfold.py:288
 msgid "运维"
 msgstr "Operations"
 
-#: config/settings/unfold.py:279
+#: config/settings/unfold.py:292
 msgid "任务日志"
 msgstr "Task Logs"
 
-#: config/settings/unfold.py:286 xcash/users/admin.py:107
+#: config/settings/unfold.py:299 xcash/users/admin.py:107
 msgid "后台用户"
 msgstr "Admin Users"
 
-#: config/settings/unfold.py:291
+#: config/settings/unfold.py:304
 msgid "权限组"
 msgstr "Groups"
 
-#: config/settings/unfold.py:296
+#: config/settings/unfold.py:309
 msgid "API Token"
 msgstr "API Tokens"
 
@@ -2549,6 +2559,7 @@ msgstr ""
 "attention."
 
 #: xcash/templates/admin/operational_inspection.html:34
+#: xcash/templates/auth/otp_setup.html:32
 msgid "返回经营看板"
 msgstr "Back to dashboard"
 
@@ -2569,8 +2580,7 @@ msgstr "Thanks for spending some quality time with the web site today."
 msgid "再次登录"
 msgstr "Sign in again"
 
-#: xcash/templates/auth/login.html:15 xcash/templates/auth/otp_setup.html:15
-#: xcash/templates/auth/otp_verify.html:15
+#: xcash/templates/auth/login.html:15 xcash/templates/auth/otp_verify.html:15
 msgid "Django site admin"
 msgstr "Django site admin"
 
@@ -2578,41 +2588,42 @@ msgstr "Django site admin"
 msgid "欢迎"
 msgstr "Welcome"
 
-#: xcash/templates/auth/login.html:38 xcash/users/views.py:64
+#: xcash/templates/auth/login.html:38 xcash/users/views.py:70
 msgid "登录"
 msgstr "Log in"
 
-#: xcash/templates/auth/otp_setup.html:15 xcash/users/views.py:123
-msgid "绑定两步验证"
-msgstr "Set up two-factor authentication"
+#: xcash/templates/auth/otp_setup.html:40
+msgid "两步验证已开启"
+msgstr "Two-factor authentication is on"
 
-#: xcash/templates/auth/otp_setup.html:28
+#: xcash/templates/auth/otp_setup.html:43
 msgid ""
-"后台登录必须开启两步验证。请用 Google Authenticator、1Password 等验证器应用扫"
-"描二维码，再输入应用显示的 6 位验证码完成绑定。"
-msgstr "Two-factor authentication is required for admin login. Scan the QR code with an authenticator app such as Google Authenticator or 1Password, then enter the 6-digit code it shows to finish setup."
+"登录时需输入验证器中的 6 位验证码。如需更换或关闭，请联系超级管理员重置。"
+msgstr ""
+"Login asks for the 6-digit code from your authenticator app. To replace or "
+"turn it off, ask a superuser to reset it."
 
-#: xcash/templates/auth/otp_setup.html:33
+#: xcash/templates/auth/otp_setup.html:48
+msgid ""
+"两步验证为可选项，开启后登录需额外输入验证码。请用 Google Authenticator、"
+"1Password 等验证器应用扫描二维码，再输入应用显示的 6 位验证码完成绑定。"
+msgstr ""
+"Two-factor authentication is optional; once on, login also asks for a code. "
+"Scan the QR code with an authenticator app such as Google Authenticator or "
+"1Password, then enter the 6-digit code it shows to finish setup."
+
+#: xcash/templates/auth/otp_setup.html:60
 msgid "两步验证绑定二维码"
 msgstr "Two-factor authentication setup QR code"
 
-#: xcash/templates/auth/otp_setup.html:38
+#: xcash/templates/auth/otp_setup.html:65
 msgid "无法扫码时，在验证器中手动输入以下密钥："
-msgstr "If you can't scan the code, enter this key manually in your authenticator:"
+msgstr ""
+"If you can't scan the code, enter this key manually in your authenticator:"
 
-#: xcash/templates/auth/otp_setup.html:50
-msgid "完成绑定并登录"
-msgstr "Finish setup and sign in"
-
-#: xcash/templates/auth/otp_setup.html:52
-#: xcash/templates/auth/otp_verify.html:39
-msgid "返回登录"
-msgstr "Back to sign in"
-
-#: xcash/templates/auth/otp_verify.html:15 xcash/users/admin.py:110
-#: xcash/users/views.py:106
-msgid "两步验证"
-msgstr "Two-factor authentication"
+#: xcash/templates/auth/otp_setup.html:76
+msgid "完成绑定"
+msgstr "Finish setup"
 
 #: xcash/templates/auth/otp_verify.html:27
 msgid "请输入验证器应用中显示的 6 位验证码。"
@@ -2621,6 +2632,10 @@ msgstr "Enter the 6-digit code shown in your authenticator app."
 #: xcash/templates/auth/otp_verify.html:37
 msgid "验证并登录"
 msgstr "Verify and sign in"
+
+#: xcash/templates/auth/otp_verify.html:39
+msgid "返回登录"
+msgstr "Back to sign in"
 
 #: xcash/templates/unfold/helpers/unauthenticated_header.html:8
 msgid "Return to site"
@@ -2737,8 +2752,10 @@ msgstr "Reset two-factor authentication"
 
 #: xcash/users/admin.py:125
 #, python-format
-msgid "已重置 %(count)d 个用户的两步验证，对应账号需重新登录并绑定。"
-msgstr "Two-factor authentication reset for %(count)d user(s); they must sign in again and set it up anew."
+msgid "已重置 %(count)d 个用户的两步验证，对应账号恢复为仅凭密码登录。"
+msgstr ""
+"Two-factor authentication reset for %(count)d user(s); they now sign in with "
+"a password only."
 
 #: xcash/users/admin.py:142
 msgid "支持按权限组名称搜索"
@@ -2784,13 +2801,19 @@ msgstr "Two-factor secret (encrypted)"
 msgid "最近使用的两步验证时间步"
 msgstr "Last used two-factor time step"
 
-#: xcash/users/views.py:54
+#: xcash/users/views.py:57
 msgid "用户名或密码错误。"
 msgstr "Incorrect username or password."
 
-#: xcash/users/views.py:91
+#: xcash/users/views.py:97 xcash/users/views.py:133
 msgid "两步验证码无效或已使用，请等待下一个验证码后重试。"
-msgstr "The verification code is invalid or already used. Wait for the next code and try again."
+msgstr ""
+"The verification code is invalid or already used. Wait for the next code and "
+"try again."
+
+#: xcash/users/views.py:140
+msgid "两步验证已开启，之后登录需输入验证码。"
+msgstr "Two-factor authentication is on; login will now ask for a code."
 
 #: xcash/webhooks/admin.py:20
 msgid "巡检状态"

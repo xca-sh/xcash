@@ -187,7 +187,7 @@ docker compose up -d
 
 镜像自动从 `ghcr.io/xca-sh/xcash` 拉取，启动时会自动执行数据库迁移。首次启动会创建后台账号 `admin`，密码为 `.env` 中的 `DJANGO_DEFAULT_SUPERUSER_PASSWORD`；生产环境下该口令为空、短于 12 位或等于示例值时会拒绝创建管理员并中止启动。
 
-后台登录强制两步验证（TOTP）：首次登录时用 Google Authenticator、1Password 等验证器应用扫码绑定。丢失验证器时，超级管理员可在 **后台用户** 列表中重置他人的两步验证，或在服务器上执行：
+后台登录支持可选的两步验证（TOTP）：登录后在右上角账户菜单的 **两步验证** 中，用 Google Authenticator、1Password 等验证器应用扫码绑定，绑定后登录需额外输入验证码。丢失验证器时，超级管理员可在 **后台用户** 列表中重置他人的两步验证（恢复为仅凭密码登录），或在服务器上执行：
 
 ```bash
 docker compose exec django python manage.py reset_totp admin

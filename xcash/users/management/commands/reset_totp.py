@@ -7,7 +7,7 @@ from users.otp import reset_totp
 
 class Command(BaseCommand):
     help = (
-        "重置指定后台用户的两步验证（丢失验证器时的运维兜底），该用户下次登录需重新绑定"
+        "重置指定后台用户的两步验证（丢失验证器时的运维兜底），该用户恢复为仅凭密码登录"
     )
 
     def add_arguments(self, parser):
@@ -20,5 +20,5 @@ class Command(BaseCommand):
             raise CommandError(f"用户不存在：{username}")
         reset_totp(user)
         self.stdout.write(
-            self.style.SUCCESS(f"已重置 {username} 的两步验证，下次登录需重新绑定。")
+            self.style.SUCCESS(f"已重置 {username} 的两步验证，已恢复为仅凭密码登录。")
         )
