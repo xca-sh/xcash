@@ -7,6 +7,8 @@ from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django_smart_ratelimit import rate_limit
 
+from common.utils.security import client_ip
+
 from .service import EpaySubmitError
 from .service import EpaySubmitService
 
@@ -48,7 +50,8 @@ class EpaySubmitView(View):
             logger.warning(
                 "epay submit rejected",
                 pid=params.get("pid", ""),
-                client_ip=request.META.get("REMOTE_ADDR", ""),
+                # 与 IP 白名单、限流共用同一取 IP 口径；REMOTE_ADDR 在反代之后恒为容器 Caddy。
+                client_ip=client_ip(request),
                 error=str(exc),
             )
             return HttpResponse(

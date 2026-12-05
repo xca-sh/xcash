@@ -47,6 +47,13 @@ x-django-base: &django-base
   # 地址派生与 EVM 签名在主系统内部完成，worker/chain-runner 经该基底继承同一份配置。
   env_file:
     - ${ENV_FILE:-.env}
+  environment:
+    # Django 只采信这些网段内对端转发的 X-Real-IP / X-Forwarded-For（IP 白名单与全部 IP
+    # 维度限流都依赖它）。本 compose 里 Django 不对外暴露端口，唯一的对端是自带的 Caddy，
+    # 其地址由 Docker 从默认地址池动态分配，因此默认信任 Docker 私网网段，与 Caddy 的
+    # CADDY_TRUSTED_PROXIES 同一思路。settings 的代码默认值保持为空（不信任任何代理），
+    # 自行部署且 Django 端口可被其他内网主机访问时，务必在 shell 环境或项目 .env 里收紧它。
+    TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.16.0.0/12,192.168.0.0/16}
   # django/worker/chain-runner 都需要按 DNS 别名解析 saas 侧 Caddy：
   # django 后台刷新 SaaS permission 缓存，worker 推送内部回调与 gas 计费。
   networks: [default, xcash_public]
