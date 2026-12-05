@@ -68,7 +68,7 @@ jobs:
     # 版本与 docker-compose.yml 保持一致，避免「CI 过了、生产挂了」的版本差。
     services:
       postgres:
-        image: postgres:18.4-trixie
+        image: postgres:18.7-trixie
         env:
           POSTGRES_DB: xcash
           POSTGRES_USER: postgres
@@ -81,7 +81,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       redis:
-        image: redis:8.2.1
+        image: redis:8.2.12
         ports:
           - 6379:6379
         options: >-

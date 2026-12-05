@@ -11,7 +11,7 @@ volumes:
 
 services:
   db:
-    image: postgres:18.4-trixie
+    image: postgres:18.7-trixie
     container_name: xcash_dev_db
     restart: unless-stopped
     env_file:
@@ -22,7 +22,7 @@ services:
       - db_data:/var/lib/postgresql
 
   redis:
-    image: redis:8.2.1
+    image: redis:8.2.12
     container_name: xcash_dev_redis
     restart: unless-stopped
     # 与生产一致：maxmemory 上限 + volatile-lru（只淘汰带 TTL 的可重建缓存，

@@ -466,3 +466,17 @@ msgid ""
 msgstr ""
 "Вы вошли как {{ username }}, но у вас нет доступа к этой странице. Хотите "
 "войти под другой учетной записью?"
+
+# django-unfold 0.111 起删除确认与登录页文案对齐 Django 6 的 msgid（типографские кавычки / новая формулировка），
+# Django 5.2 自带目录只有旧 msgid，需在此补齐。
+msgid "Deleting the %(object_name)s “%(escaped_object)s” would result in deleting related objects, but your account doesn't have permission to delete the following types of objects:"
+msgstr "Удаление %(object_name)s «%(escaped_object)s» приведет к удалению связанных объектов, но ваша учетная запись не имеет прав для удаления следующих типов объектов:"
+
+msgid "Deleting the %(object_name)s “%(escaped_object)s” would require deleting the following protected related objects:"
+msgstr "Удаление %(object_name)s «%(escaped_object)s» потребует удаления следующих связанных защищенных объектов:"
+
+msgid "Are you sure you want to delete the %(object_name)s “%(escaped_object)s”? All of the following related items will be deleted:"
+msgstr "Вы уверены, что хотите удалить %(object_name)s «%(escaped_object)s»? Все следующие связанные объекты также будут удалены:"
+
+msgid "Forgotten your login credentials?"
+msgstr "Забыли данные для входа?"

@@ -399,3 +399,17 @@ msgstr "当前账号没有任何查看或编辑权限。"
 
 msgid "You are authenticated as {{ username }}, but are not authorized to access this page. Would you like to login to a different account?"
 msgstr "当前登录账号为 {{ username }}，但没有访问该页面的权限。是否换一个账号登录？"
+
+# django-unfold 0.111 起删除确认与登录页文案对齐 Django 6 的 msgid（弯引号 / 新措辞），
+# Django 5.2 自带目录只有旧 msgid，需在此补齐。
+msgid "Deleting the %(object_name)s “%(escaped_object)s” would result in deleting related objects, but your account doesn't have permission to delete the following types of objects:"
+msgstr "删除 %(object_name)s “%(escaped_object)s” 会导致删除相关对象，但当前账号无权删除下列类型的对象："
+
+msgid "Deleting the %(object_name)s “%(escaped_object)s” would require deleting the following protected related objects:"
+msgstr "删除 %(object_name)s “%(escaped_object)s” 需要同时删除下列受保护的相关对象："
+
+msgid "Are you sure you want to delete the %(object_name)s “%(escaped_object)s”? All of the following related items will be deleted:"
+msgstr "确定要删除 %(object_name)s “%(escaped_object)s” 吗？下列所有相关项目都将被删除："
+
+msgid "Forgotten your login credentials?"
+msgstr "忘记登录凭据？"
