@@ -84,7 +84,12 @@ class MnemonicCipher:
 
     主密钥来自 settings.WALLET_MNEMONIC_ENCRYPTION_KEY（init_env 生成为高熵随机串，
     生产环境拒绝空值），输入本就高熵，HKDF 是正确且快速的选择，无需慢哈希抗暴力。
+
+    其他需要静态加密的小块机密（如后台 TOTP 密钥）可继承本类并覆盖 hkdf_info，
+    复用同一主密钥但派生出互不相同的子密钥（HKDF 域分离）。
     """
+
+    hkdf_info = CIPHER_HKDF_INFO
 
     def __init__(self, *, master_key: str | None = None) -> None:
         key = (
@@ -103,7 +108,7 @@ class MnemonicCipher:
             algorithm=hashes.SHA256(),
             length=CIPHER_KEY_LEN,
             salt=salt,
-            info=CIPHER_HKDF_INFO,
+            info=self.hkdf_info,
         )
         return hkdf.derive(self.master_key)
 

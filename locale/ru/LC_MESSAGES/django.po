@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Xcash 1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 00:35+0800\n"
+"POT-Creation-Date: 2026-12-05 14:54+0000\n"
 "PO-Revision-Date: 2025-09-27 02:10+0000\n"
 "Last-Translator: AI Translator <translate@xcash.com>\n"
 "Language-Team: English <team@xcash.com>\n"
@@ -163,7 +163,7 @@ msgstr "Администрирование"
 msgid "任务日志"
 msgstr "Логи задач"
 
-#: config/settings/unfold.py:286 xcash/users/admin.py:104
+#: config/settings/unfold.py:286 xcash/users/admin.py:107
 msgid "后台用户"
 msgstr "Пользователи панели"
 
@@ -2611,7 +2611,8 @@ msgstr "Благодарим за уделенное время."
 msgid "再次登录"
 msgstr "Войти снова"
 
-#: xcash/templates/auth/login.html:15
+#: xcash/templates/auth/login.html:15 xcash/templates/auth/otp_setup.html:15
+#: xcash/templates/auth/otp_verify.html:15
 msgid "Django site admin"
 msgstr "Администрирование сайта Django"
 
@@ -2619,9 +2620,49 @@ msgstr "Администрирование сайта Django"
 msgid "欢迎"
 msgstr "Добро пожаловать"
 
-#: xcash/templates/auth/login.html:38 xcash/users/views.py:62
+#: xcash/templates/auth/login.html:38 xcash/users/views.py:64
 msgid "登录"
 msgstr "Вход"
+
+#: xcash/templates/auth/otp_setup.html:15 xcash/users/views.py:123
+msgid "绑定两步验证"
+msgstr "Настройка двухфакторной аутентификации"
+
+#: xcash/templates/auth/otp_setup.html:28
+msgid ""
+"后台登录必须开启两步验证。请用 Google Authenticator、1Password 等验证器应用扫"
+"描二维码，再输入应用显示的 6 位验证码完成绑定。"
+msgstr "Для входа в админку обязательна двухфакторная аутентификация. Отсканируйте QR-код приложением-аутентификатором (Google Authenticator, 1Password и т. п.) и введите показанный 6-значный код, чтобы завершить настройку."
+
+#: xcash/templates/auth/otp_setup.html:33
+msgid "两步验证绑定二维码"
+msgstr "QR-код для настройки двухфакторной аутентификации"
+
+#: xcash/templates/auth/otp_setup.html:38
+msgid "无法扫码时，在验证器中手动输入以下密钥："
+msgstr "Если не удаётся отсканировать код, введите этот ключ в аутентификаторе вручную:"
+
+#: xcash/templates/auth/otp_setup.html:50
+msgid "完成绑定并登录"
+msgstr "Завершить настройку и войти"
+
+#: xcash/templates/auth/otp_setup.html:52
+#: xcash/templates/auth/otp_verify.html:39
+msgid "返回登录"
+msgstr "Вернуться ко входу"
+
+#: xcash/templates/auth/otp_verify.html:15 xcash/users/admin.py:110
+#: xcash/users/views.py:106
+msgid "两步验证"
+msgstr "Двухфакторная аутентификация"
+
+#: xcash/templates/auth/otp_verify.html:27
+msgid "请输入验证器应用中显示的 6 位验证码。"
+msgstr "Введите 6-значный код из приложения-аутентификатора."
+
+#: xcash/templates/auth/otp_verify.html:37
+msgid "验证并登录"
+msgstr "Подтвердить и войти"
 
 #: xcash/templates/unfold/helpers/unauthenticated_header.html:8
 msgid "Return to site"
@@ -2697,15 +2738,15 @@ msgstr "Время первого обнаружения симуляции Reve
 msgid "Tron 链上任务"
 msgstr "Ончейн-задачи Tron"
 
-#: xcash/users/admin.py:28
+#: xcash/users/admin.py:29
 msgid "账号"
 msgstr "Учетная запись"
 
-#: xcash/users/admin.py:38
+#: xcash/users/admin.py:39
 msgid "权限"
 msgstr "Права"
 
-#: xcash/users/admin.py:49
+#: xcash/users/admin.py:50
 msgid ""
 "超级管理员拥有全部后台能力，包括扫描游标启停、归集重排等资金治理操作；只做审"
 "计查看的账号请只给 staff + 只读权限组。"
@@ -2715,39 +2756,48 @@ msgstr ""
 "управлению активами; для учетных записей, предназначенных только для аудита, "
 "выдавайте права staff и группу с правами только для чтения."
 
-#: xcash/users/admin.py:55
+#: xcash/users/admin.py:56
 msgid "重要日期"
 msgstr "Важные даты"
 
-#: xcash/users/admin.py:86 xcash/users/admin.py:141
+#: xcash/users/admin.py:88 xcash/users/admin.py:163
 msgid "支持按用户名搜索"
 msgstr "Поиск по имени пользователя"
 
-#: xcash/users/admin.py:91
+#: xcash/users/admin.py:94
 msgid "角色"
 msgstr "Роль"
 
-#: xcash/users/admin.py:102
+#: xcash/users/admin.py:105
 msgid "超级管理员"
 msgstr "Суперпользователь"
 
-#: xcash/users/admin.py:105
+#: xcash/users/admin.py:108
 msgid "无后台权限"
 msgstr "Нет доступа к панели управления"
 
-#: xcash/users/admin.py:120
+#: xcash/users/admin.py:118
+msgid "重置两步验证"
+msgstr "Сбросить двухфакторную аутентификацию"
+
+#: xcash/users/admin.py:125
+#, python-format
+msgid "已重置 %(count)d 个用户的两步验证，对应账号需重新登录并绑定。"
+msgstr "Двухфакторная аутентификация сброшена для пользователей: %(count)d; им нужно войти заново и настроить её снова."
+
+#: xcash/users/admin.py:142
 msgid "支持按权限组名称搜索"
 msgstr "Поиск по названию группы прав"
 
-#: xcash/users/admin.py:132
+#: xcash/users/admin.py:154
 msgid "权限数"
 msgstr "Количество прав"
 
-#: xcash/users/admin.py:143
+#: xcash/users/admin.py:165
 msgid "Token"
 msgstr "Token"
 
-#: xcash/users/admin.py:146
+#: xcash/users/admin.py:168
 msgid "完整 Token 不在列表页展示"
 msgstr "Полный Token не отображается в списке"
 
@@ -2767,9 +2817,25 @@ msgstr "Имя пользователя"
 msgid "密码"
 msgstr "Пароль"
 
+#: xcash/users/forms.py:61
+msgid "两步验证码"
+msgstr "Код подтверждения"
+
+#: xcash/users/models.py:26
+msgid "两步验证密钥（密文）"
+msgstr "Секрет двухфакторной аутентификации (зашифрован)"
+
+#: xcash/users/models.py:35
+msgid "最近使用的两步验证时间步"
+msgstr "Последний использованный временной шаг 2FA"
+
 #: xcash/users/views.py:54
 msgid "用户名或密码错误。"
 msgstr "Неверное имя пользователя или пароль."
+
+#: xcash/users/views.py:91
+msgid "两步验证码无效或已使用，请等待下一个验证码后重试。"
+msgstr "Код подтверждения неверен или уже использован. Дождитесь следующего кода и повторите попытку."
 
 #: xcash/webhooks/admin.py:20
 msgid "巡检状态"

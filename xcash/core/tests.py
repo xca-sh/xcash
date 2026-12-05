@@ -54,6 +54,7 @@ from invoices.models import Invoice
 from invoices.models import InvoiceStatus
 from projects.models import Project
 from users.models import User
+from users.testing import force_login_with_otp
 
 
 def setUpModule():
@@ -333,7 +334,9 @@ class OperationalRiskResourceTests(TestCase):
         # 回归真实页面调用链：排队任务出现后，资源巡检必须正常执行并渲染，
         # 不能依赖广播模型已经移除的测试网跳过开关，也不能漏掉 Nile 的能量风险。
         task = self.make_pending_tron_collect_task()
-        self.client.force_login(User.objects.create_superuser(username="inspector"))
+        force_login_with_otp(
+            self.client, User.objects.create_superuser(username="inspector")
+        )
         with (
             patch("tron.client.TronHttpClient") as client_class,
             patch("tron.resources.estimate_contract_call_energy", return_value=100),

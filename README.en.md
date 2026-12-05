@@ -188,6 +188,12 @@ docker compose up -d
 
 The image is pulled from `ghcr.io/xca-sh/xcash` and database migrations run automatically at startup. First startup creates the admin account `admin` with the password from `DJANGO_DEFAULT_SUPERUSER_PASSWORD` in `.env`; in production, an empty password, one shorter than 12 characters, or the placeholder value makes it refuse to create the admin and abort startup.
 
+Admin login requires two-factor authentication (TOTP): on first login, scan the QR code with an authenticator app such as Google Authenticator or 1Password. If an authenticator is lost, a superuser can reset another user's 2FA from the **Admin Users** list, or run on the server:
+
+```bash
+docker compose exec django python manage.py reset_totp admin
+```
+
 ### 4. Configure and enable chains
 
 Log in to the admin panel and go to **Block Chain → Chains**: fill in an RPC endpoint for each EVM chain (recommended: [QuickNode](https://www.quicknode.com/), [Alchemy](https://www.alchemy.com/) or [Infura](https://www.infura.io/)) and a [TronGrid](https://www.trongrid.io/) API key for Tron, then tick *Enabled*.

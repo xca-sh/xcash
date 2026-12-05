@@ -52,3 +52,18 @@ class LoginForm(forms.Form):
         label=_("密码"),
         widget=UnfoldAdminPasswordWidget(attrs={"autocomplete": "new-password"}),
     )
+
+
+class OTPTokenForm(forms.Form):
+    token = forms.CharField(
+        required=True,
+        max_length=16,
+        label=_("两步验证码"),
+        widget=UnfoldAdminTextInputWidget(
+            attrs={
+                "autocomplete": "one-time-code",
+                "inputmode": "numeric",
+                "autofocus": True,
+            }
+        ),
+    )

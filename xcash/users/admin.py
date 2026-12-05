@@ -15,6 +15,7 @@ from common.admin import ModelAdmin
 from .forms import UserAdminChangeForm
 from .forms import UserAdminCreationForm
 from .models import User
+from .otp import reset_totp
 
 
 @admin.register(User)
@@ -72,6 +73,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     list_display = (
         "username",
         "display_role",
+        "display_totp",
         "is_active",
         "last_login",
         "date_joined",
@@ -86,6 +88,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
     search_help_text = _("支持按用户名搜索")
     ordering = ("-id",)
     readonly_fields = ("last_login", "date_joined")
+    actions = ["reset_totp_action"]
 
     @display(
         description=_("角色"),
@@ -103,6 +106,25 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         if instance.is_staff:
             return ("staff", _("后台用户"))
         return ("none", _("无后台权限"))
+
+    @display(description=_("两步验证"), boolean=True)
+    def display_totp(self, instance: User):
+        return instance.has_totp
+
+    def has_reset_totp_permission(self, request):
+        # 重置 2FA 等于让该账号退回「仅凭密码 + 首次绑定」，只允许超级管理员操作。
+        return request.user.is_superuser
+
+    @admin.action(description=_("重置两步验证"), permissions=["reset_totp"])
+    def reset_totp_action(self, request, queryset):
+        users = list(queryset)
+        for user in users:
+            reset_totp(user)
+        self.message_user(
+            request,
+            _("已重置 %(count)d 个用户的两步验证，对应账号需重新登录并绑定。")
+            % {"count": len(users)},
+        )
 
 
 # auth.Group 与 authtoken.TokenProxy 由第三方包用 django 原生 ModelAdmin 注册，

@@ -275,6 +275,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # 后台登录两步验证：未完成 OTP 的登录态一律降级到验证 / 绑定页，杜绝绕过。
+    "users.middleware.AdminOTPRequiredMiddleware",
     # 后台 session 超时由 SystemSettings 动态控制，每次请求刷新过期时间。
     "common.middlewares.AdminSessionTimeoutMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",

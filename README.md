@@ -187,6 +187,12 @@ docker compose up -d
 
 镜像自动从 `ghcr.io/xca-sh/xcash` 拉取，启动时会自动执行数据库迁移。首次启动会创建后台账号 `admin`，密码为 `.env` 中的 `DJANGO_DEFAULT_SUPERUSER_PASSWORD`；生产环境下该口令为空、短于 12 位或等于示例值时会拒绝创建管理员并中止启动。
 
+后台登录强制两步验证（TOTP）：首次登录时用 Google Authenticator、1Password 等验证器应用扫码绑定。丢失验证器时，超级管理员可在 **后台用户** 列表中重置他人的两步验证，或在服务器上执行：
+
+```bash
+docker compose exec django python manage.py reset_totp admin
+```
+
 ### 4. 配置并启用公链
 
 登录管理后台，进入 **区块链 → 公链**：EVM 链填写 RPC 地址（推荐 [QuickNode](https://www.quicknode.com/)、[Alchemy](https://www.alchemy.com/) 或 [Infura](https://www.infura.io/)），Tron 填写 [TronGrid](https://www.trongrid.io/) API Key，然后勾选「启用」。

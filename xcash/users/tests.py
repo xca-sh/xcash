@@ -63,7 +63,7 @@ class TestEnsureDefaultSuperuserCommand(TestCase):
 
 @override_settings(ALLOWED_HOSTS=["testserver", "localhost", "127.0.0.1"])
 class AdminLoginTests(TestCase):
-    def test_password_login_creates_admin_session(self):
+    def test_password_login_redirects_to_otp_step_without_session(self):
         user = User.objects.create_user(
             username="admin-login-user", password="secret", is_staff=True
         )
@@ -74,9 +74,10 @@ class AdminLoginTests(TestCase):
             "/login?next=/", {"username": user.username, "password": "secret"}, **extra
         )
 
+        # 密码只是第一步：未绑定 2FA 的账号被强制送去绑定页，且尚未建立登录态。
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response["Location"], "/")
-        self.assertEqual(client.get("/", **extra).status_code, 200)
+        self.assertEqual(response["Location"], "/otp/setup")
+        self.assertNotIn("_auth_user_id", client.session)
 
     def test_failed_password_login_shows_form_error(self):
         client = Client()

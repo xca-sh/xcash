@@ -18,6 +18,7 @@ from projects.models import InvoiceReceivingMode
 from projects.models import Project
 from projects.service import ProjectService
 from users.models import User
+from users.testing import force_login_with_otp
 
 _PROJECT_TEST_PATCHERS = []
 
@@ -55,7 +56,7 @@ class ProjectAdminTests(TestCase):
 
     def _force_admin_login(self, username: str) -> User:
         admin_user = User.objects.create_superuser(username=username, password="secret")
-        self.client.force_login(admin_user)
+        force_login_with_otp(self.client, admin_user)
         return admin_user
 
     def _build_project_owner_request(self):

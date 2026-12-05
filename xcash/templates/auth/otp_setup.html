@@ -1,0 +1,55 @@
+{% extends 'unfold/layouts/unauthenticated.html' %}
+
+{% load i18n unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    {{ form.media }}
+{% endblock %}
+
+{% block title %}
+    {{ title }} | {{ site_title }}
+{% endblock %}
+
+{% block content %}
+    {% include "unfold/helpers/unauthenticated_title.html" with title=site_title|default:_('Django site admin') subtitle=_('绑定两步验证') %}
+
+    {% include "unfold/helpers/messages.html" %}
+
+    {% if form.errors or form.non_field_errors %}
+        <div class="flex flex-col gap-4 mb-8 *:mb-0">
+            {% include "unfold/helpers/messages/errornote.html" with errors=form.errors %}
+            {% include "unfold/helpers/messages/error.html" with errors=form.non_field_errors %}
+        </div>
+    {% endif %}
+
+    <div class="mb-6">
+        <p class="text-sm leading-6 opacity-80">
+            {% trans "后台登录必须开启两步验证。请用 Google Authenticator、1Password 等验证器应用扫描二维码，再输入应用显示的 6 位验证码完成绑定。" %}
+        </p>
+
+        <div class="mt-5 flex flex-col items-center gap-3 rounded-default border border-base-200 py-6 dark:border-base-700">
+            <div class="rounded-default bg-white p-3">
+                <img src="{{ otp_qr_data_url }}" alt="{% trans '两步验证绑定二维码' %}" class="block h-48 w-48" />
+            </div>
+        </div>
+
+        <div class="mt-4 rounded-default border border-base-200 px-4 py-3 dark:border-base-700">
+            <p class="text-xs opacity-60">{% trans "无法扫码时，在验证器中手动输入以下密钥：" %}</p>
+            <p class="mt-2 font-mono text-sm break-all select-all">{{ otp_secret }}</p>
+        </div>
+    </div>
+
+    <form action="{{ app_path }}" method="post">
+        {% csrf_token %}
+
+        {% include "unfold/helpers/field.html" with field=form.token %}
+
+        <div class="flex flex-col gap-3 mt-6">
+            {% component "unfold/components/button.html" with submit=1 variant="primary" class="submit-row w-full" %}
+                {% translate '完成绑定并登录' %}
+            {% endcomponent %}
+            <a href="{% url 'users:login' %}" class="text-center text-sm opacity-60 hover:opacity-100">{% translate '返回登录' %}</a>
+        </div>
+    </form>
+{% endblock %}
