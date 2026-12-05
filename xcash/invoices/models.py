@@ -8,7 +8,9 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db import models
 from django.db import transaction as db_transaction
+from django.db.models import Exists
 from django.db.models import Max
+from django.db.models import OuterRef
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -87,7 +89,12 @@ class DifferRecipientAddress(models.Model):
     # 要换地址就新增一条，再删除旧地址。
     IMMUTABLE_FIELDS = ("project_id", "chain_type", "address")
 
+    @db_transaction.atomic
     def save(self, *args, **kwargs):
+        if self._state.adding:
+            # 新增时先锁住所属项目行，再在 full_clean 里按项目计数校验数量上限：
+            # 同一项目的并发新增在此串行，不会出现两个请求都看到“未满”而同时插入超限。
+            Project.objects.select_for_update().filter(pk=self.project_id).exists()
         self.full_clean()
         return super().save(*args, **kwargs)
 
@@ -110,8 +117,7 @@ class DifferRecipientAddress(models.Model):
         无法入账。
         """
         return Invoice.objects.filter(
-            Q(status=InvoiceStatus.WAITING)
-            | Q(status=InvoiceStatus.EXPIRED, transfer__isnull=False),
+            unfinished_invoice_q(),
             project_id=self.project_id,
             chain__type=self.chain_type,
             pay_address=self.address,
@@ -138,6 +144,31 @@ class DifferRecipientAddress(models.Model):
             Q(evm_vault=self.address) | Q(tron_vault=self.address)
         ).exists():
             raise ValidationError({"address": _("钱包直收地址已被收款归集地址占用")})
+        self.validate_project_limit()
+
+    def validate_project_limit(self) -> None:
+        """新增时校验项目的钱包直收地址数量上限（按项目计，含停用地址）。
+
+        直收地址登记无需所有权证明，上限限制单个项目能把多少个外部地址拉进扫链匹配，
+        避免登记大量高频转账地址制造垃圾入账。并发安全依赖 save() 先锁项目行再校验。
+        """
+        if not self._state.adding or self.project_id is None:
+            return
+        from core.runtime_settings import get_differ_recipient_address_limit_per_project
+
+        limit = get_differ_recipient_address_limit_per_project()
+        if (
+            DifferRecipientAddress.objects.filter(project_id=self.project_id).count()
+            >= limit
+        ):
+            raise ValidationError(
+                {
+                    "address": _(
+                        "每个项目最多添加 %(limit)s 个钱包直收地址（含已停用地址），请先删除不再使用的地址"
+                    )
+                    % {"limit": limit}
+                }
+            )
 
     def validate_immutable_fields(self) -> None:
         if self._state.adding or self.pk is None:
@@ -161,15 +192,39 @@ class DifferRecipientAddress(models.Model):
 
     @staticmethod
     def matched_addresses_for_candidates(*, chain, candidates: set[str]) -> set[str]:
+        """扫链热路径：从候选收款地址中筛出应当入账的钱包直收地址（单条查询）。
+
+        直收地址无所有权证明，只有地址启用且所属项目启用时才参与匹配，停用即停止
+        把该地址的链上转入扫描成入账。例外：地址仍是未完结账单的支付指引时（语义同
+        has_unfinished_invoices），即使地址或项目已停用也继续匹配，否则已付款的账单
+        收不到款。未完结账单以 Exists 子查询表达，避免按地址逐个查询。
+        """
         if not candidates:
             return set()
+        has_unfinished_invoice = Exists(
+            Invoice.objects.filter(
+                unfinished_invoice_q(),
+                project_id=OuterRef("project_id"),
+                chain__type=OuterRef("chain_type"),
+                pay_address=OuterRef("address"),
+            )
+        )
         return set(
             DifferRecipientAddress.objects.filter(
+                Q(active=True, project__active=True) | Q(has_unfinished_invoice),
                 chain_type=chain.type,
                 project__is_test=chain.is_testnet,
                 address__in=candidates,
             ).values_list("address", flat=True)
         )
+
+
+def unfinished_invoice_q() -> Q:
+    """未完结账单：待支付（含已观察到付款、等待确认），或已过期但已绑定链上付款
+    （确认后仍会转为已完成）。"""
+    return Q(status=InvoiceStatus.WAITING) | Q(
+        status=InvoiceStatus.EXPIRED, transfer__isnull=False
+    )
 
 
 class Invoice(models.Model):

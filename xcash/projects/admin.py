@@ -17,6 +17,7 @@ from common.admin import ModelAdmin
 from common.admin import ReadOnlyModelAdmin
 from common.admin import StackedInline
 from common.admin import TabularInline
+from core.runtime_settings import get_differ_recipient_address_limit_per_project
 from invoices.models import DifferRecipientAddress
 from invoices.models import EpayMerchant
 from projects.models import Customer
@@ -218,6 +219,16 @@ class DifferRecipientAddressInline(TabularInline):
         "created_at",
     )
     readonly_fields = ("created_at",)
+
+    def get_max_num(self, request, obj=None, **kwargs):
+        # 内联展示的就是项目全部直收地址（含停用），表单总数即项目地址数。
+        return get_differ_recipient_address_limit_per_project()
+
+    def get_formset(self, request, obj=None, **kwargs):
+        # 一次提交多条新增时，逐行 clean 只看得到库中已有数量，需由表单集按总数拦截，
+        # 否则超限行会在 save() 的锁内复核时抛错变成 500。
+        kwargs["validate_max"] = True
+        return super().get_formset(request, obj, **kwargs)
 
 
 @admin.register(Project)

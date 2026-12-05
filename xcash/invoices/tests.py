@@ -4092,3 +4092,226 @@ class InvoicePriceUnavailableTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.data["detail"], "price unavailable")
+
+
+def differ_test_address(index: int) -> str:
+    return Web3.to_checksum_address(f"0x{0xD1F000 + index:040x}")
+
+
+class DifferRecipientAddressMatchingTests(InvoiceTestMixin, TestCase):
+    """扫链匹配：只有启用地址 + 启用项目参与入账，未完结账单例外。"""
+
+    def setUp(self):
+        self.setup_base_fixtures(project_name="DifferMatching")
+        self.address = differ_test_address(1)
+        self.recipient = DifferRecipientAddress.objects.create(
+            project=self.project,
+            chain_type=ChainType.EVM,
+            address=self.address,
+        )
+
+    def match(self) -> set[str]:
+        from chains.registry import match_recipient_addresses
+
+        return match_recipient_addresses(chain=self.chain, candidates={self.address})
+
+    def create_pay_invoice(self, *, status, transfer=None) -> Invoice:
+        return self.create_test_invoice(
+            out_no=f"differ-match-{status}-{bool(transfer)}",
+            crypto=self.crypto,
+            chain=self.chain,
+            pay_address=self.address,
+            pay_amount=Decimal("10"),
+            status=status,
+            transfer=transfer,
+        )
+
+    def create_transfer(self) -> Transfer:
+        now = timezone.now()
+        return Transfer.objects.create(
+            chain=self.chain,
+            block=1,
+            block_hash="0x" + "aa" * 32,
+            hash="0x" + "bb" * 32,
+            event_index=0,
+            crypto=self.crypto,
+            from_address=differ_test_address(99),
+            to_address=self.address,
+            value=Decimal("10000000"),
+            amount=Decimal("10"),
+            timestamp=int(now.timestamp()),
+            datetime=now,
+        )
+
+    def test_active_address_of_active_project_is_matched(self):
+        self.assertEqual(self.match(), {self.address})
+
+    def test_inactive_address_is_not_matched(self):
+        DifferRecipientAddress.objects.filter(pk=self.recipient.pk).update(active=False)
+
+        self.assertEqual(self.match(), set())
+
+    def test_address_of_inactive_project_is_not_matched(self):
+        Project.objects.filter(pk=self.project.pk).update(active=False)
+
+        self.assertEqual(self.match(), set())
+
+    def test_inactive_address_with_waiting_invoice_is_still_matched(self):
+        # 账单已把该地址作为支付指引发给付款人，停用地址后付款仍须能入账。
+        self.create_pay_invoice(status=InvoiceStatus.WAITING)
+        DifferRecipientAddress.objects.filter(pk=self.recipient.pk).update(active=False)
+
+        self.assertEqual(self.match(), {self.address})
+
+    def test_inactive_project_with_expired_paid_invoice_is_still_matched(self):
+        # 截止前已付款、过期后等待确认的账单，确认后仍会完成，项目停用也要继续匹配。
+        self.create_pay_invoice(
+            status=InvoiceStatus.EXPIRED, transfer=self.create_transfer()
+        )
+        Project.objects.filter(pk=self.project.pk).update(active=False)
+
+        self.assertEqual(self.match(), {self.address})
+
+    def test_finished_invoices_do_not_keep_inactive_address_matched(self):
+        self.create_pay_invoice(
+            status=InvoiceStatus.COMPLETED, transfer=self.create_transfer()
+        )
+        self.create_pay_invoice(status=InvoiceStatus.EXPIRED)
+        DifferRecipientAddress.objects.filter(pk=self.recipient.pk).update(active=False)
+
+        self.assertEqual(self.match(), set())
+
+    def test_matching_uses_single_query_for_many_candidates(self):
+        # 扫链热路径：候选地址再多也只发一条查询，不按地址逐个判断未完结账单。
+        DifferRecipientAddress.objects.filter(pk=self.recipient.pk).update(active=False)
+        candidates = {differ_test_address(i) for i in range(1, 30)}
+
+        with CaptureQueriesContext(connection) as queries:
+            matched = DifferRecipientAddress.matched_addresses_for_candidates(
+                chain=self.chain, candidates=candidates
+            )
+
+        self.assertEqual(matched, set())
+        self.assertEqual(len(queries), 1)
+
+
+class DifferRecipientAddressLimitTests(TestCase):
+    """每个项目的钱包直收地址数量上限（按项目计，含停用地址）。"""
+
+    def setUp(self):
+        cache.delete(SYSTEM_SETTINGS_CACHE_KEY)
+        self.addCleanup(cache.delete, SYSTEM_SETTINGS_CACHE_KEY)
+        self.project = Project.objects.create(name="DifferLimit")
+
+    def add_address(self, index: int, *, project=None) -> DifferRecipientAddress:
+        return DifferRecipientAddress.objects.create(
+            project=project or self.project,
+            chain_type=ChainType.EVM,
+            address=differ_test_address(index),
+        )
+
+    def test_rejects_address_beyond_default_limit_counting_inactive(self):
+        for index in range(10):
+            self.add_address(index)
+        DifferRecipientAddress.objects.filter(project=self.project).update(active=False)
+
+        with self.assertRaises(DjangoValidationError) as ctx:
+            self.add_address(10)
+
+        self.assertIn("address", ctx.exception.message_dict)
+        self.assertEqual(
+            DifferRecipientAddress.objects.filter(project=self.project).count(), 10
+        )
+
+    def test_limit_is_per_project(self):
+        other_project = Project.objects.create(name="DifferLimitOther")
+        for index in range(10):
+            self.add_address(index)
+
+        self.add_address(10, project=other_project)
+
+        self.assertEqual(
+            DifferRecipientAddress.objects.filter(project=other_project).count(), 1
+        )
+
+    def test_limit_follows_runtime_setting(self):
+        SystemSettings.objects.create(differ_recipient_address_limit_per_project=2)
+        self.add_address(0)
+        self.add_address(1)
+
+        with self.assertRaises(DjangoValidationError):
+            self.add_address(2)
+
+    def test_updating_existing_address_at_limit_is_allowed(self):
+        SystemSettings.objects.create(differ_recipient_address_limit_per_project=1)
+        recipient = self.add_address(0)
+
+        recipient.active = False
+        recipient.save()
+
+        recipient.refresh_from_db()
+        self.assertFalse(recipient.active)
+
+
+class DifferRecipientAddressLimitConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        cache.delete(SYSTEM_SETTINGS_CACHE_KEY)
+        self.addCleanup(cache.delete, SYSTEM_SETTINGS_CACHE_KEY)
+        SystemSettings.objects.create(differ_recipient_address_limit_per_project=1)
+        self.project = Project.objects.create(name="DifferLimitRace")
+
+    def test_concurrent_creates_cannot_exceed_limit(self):
+        # 第一个新增事务插入后挂起不提交，第二个新增随后发起：必须等第一个提交后再计数
+        # 并被拒；若没有项目行锁，第二个会看到“未满”而同时插入，突破上限。
+        inserted = threading.Event()
+        release = threading.Event()
+        first_errors: list[Exception] = []
+        second_errors: list[Exception] = []
+
+        def create_first() -> None:
+            close_old_connections()
+            try:
+                with db_transaction.atomic():
+                    DifferRecipientAddress.objects.create(
+                        project=self.project,
+                        chain_type=ChainType.EVM,
+                        address=differ_test_address(1),
+                    )
+                    inserted.set()
+                    release.wait(timeout=10)
+            except Exception as exc:  # noqa: BLE001
+                first_errors.append(exc)
+                inserted.set()
+            finally:
+                connections.close_all()
+
+        def create_second() -> None:
+            close_old_connections()
+            try:
+                DifferRecipientAddress.objects.create(
+                    project=self.project,
+                    chain_type=ChainType.EVM,
+                    address=differ_test_address(2),
+                )
+            except Exception as exc:  # noqa: BLE001
+                second_errors.append(exc)
+            finally:
+                connections.close_all()
+
+        first = threading.Thread(target=create_first)
+        first.start()
+        self.assertTrue(inserted.wait(timeout=10))
+        second = threading.Thread(target=create_second)
+        second.start()
+        # 给第二个新增留出时间：若没有锁互斥，它会在第一个提交前完成插入。
+        time.sleep(0.5)
+        release.set()
+        first.join()
+        second.join()
+
+        self.assertFalse(first_errors)
+        self.assertEqual(len(second_errors), 1)
+        self.assertIsInstance(second_errors[0], DjangoValidationError)
+        self.assertEqual(
+            DifferRecipientAddress.objects.filter(project=self.project).count(), 1
+        )

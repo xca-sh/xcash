@@ -7,6 +7,7 @@
 - 作用域严格限定 project_appid：列表只见本项目、无法删他项目地址
 - chain_type 过滤
 - active 切换
+- 单项目数量上限 → 400
 """
 
 from datetime import timedelta
@@ -142,6 +143,27 @@ class TestDifferAddressCreate:
 
         assert response.status_code == 400
         assert not DifferRecipientAddress.objects.filter(project=project).exists()
+
+
+@pytest.mark.django_db
+def test_create_rejects_address_beyond_project_limit(client, project):
+    for index in range(10):
+        DifferRecipientAddress.objects.create(
+            project=project,
+            chain_type="evm",
+            address=Web3.to_checksum_address(f"0x{0xF00 + index:040x}"),
+        )
+
+    response = client.post(
+        _list_url(project),
+        data={"chain_type": "evm", "address": EVM_ADDR},
+        content_type="application/json",
+        HTTP_AUTHORIZATION=AUTH_HEADER,
+    )
+
+    assert response.status_code == 400, response.content
+    assert "address" in response.json()
+    assert not DifferRecipientAddress.objects.filter(address=EVM_ADDR).exists()
 
 
 @pytest.mark.django_db

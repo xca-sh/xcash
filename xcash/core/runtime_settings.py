@@ -108,6 +108,13 @@ def get_invoice_vault_slot_limit_per_project_chain() -> int:
     return 100
 
 
+def get_differ_recipient_address_limit_per_project() -> int:
+    system_settings = get_system_settings()
+    if system_settings is not None:
+        return int(system_settings.differ_recipient_address_limit_per_project)
+    return 10
+
+
 def get_quicknode_misttrack_endpoint_url() -> str:
     system_settings = get_system_settings()
     if system_settings is not None:

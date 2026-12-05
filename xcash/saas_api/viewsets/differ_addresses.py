@@ -51,7 +51,12 @@ class SaasDifferRecipientAddressViewSet(ModelViewSet):
         return context
 
     def perform_create(self, serializer):
-        serializer.save(project=self.get_project())
+        # 序列化器校验在锁外先挡住常规超限；并发新增时模型 save() 锁项目行后会再按
+        # 数量上限校验一次，后到的请求在此被拒，同样翻译成 400 而不是 500。
+        try:
+            serializer.save(project=self.get_project())
+        except DjangoValidationError as exc:
+            raise ValidationError(exc.message_dict) from exc
 
     def perform_destroy(self, instance):
         # 仍有未完结账单引用该地址时模型拒绝删除，翻译成 400 而不是 500。

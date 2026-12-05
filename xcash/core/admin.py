@@ -147,6 +147,13 @@ class SystemSettingsAdmin(ModelAdmin):
             },
         ),
         (
+            _("钱包直收地址"),
+            {
+                "classes": ("tab",),
+                "fields": ("differ_recipient_address_limit_per_project",),
+            },
+        ),
+        (
             _("AML 筛查"),
             {
                 "classes": ("tab",),

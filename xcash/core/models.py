@@ -98,6 +98,15 @@ class SystemSettings(models.Model):
             "达到上限后仍可复用已有可用槽位，但不再创建新槽位。"
         ),
     )
+    differ_recipient_address_limit_per_project = models.PositiveIntegerField(
+        _("钱包直收地址单项目上限"),
+        default=10,
+        validators=[MinValueValidator(1)],
+        help_text=_(
+            "单个项目最多可添加的钱包直收地址数量（含已停用地址）。"
+            "直收地址登记无需所有权证明，上限用于限制单个项目引入扫链匹配的外部地址数量。"
+        ),
+    )
     quicknode_misttrack_endpoint_url = models.URLField(
         _("QuickNode MistTrack Endpoint"),
         blank=True,
