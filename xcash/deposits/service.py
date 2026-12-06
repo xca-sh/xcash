@@ -20,9 +20,11 @@ from chains.models import VaultSlotCollectSchedule
 from chains.models import VaultSlotUsage
 from chains.vault_slots import ensure_deposit_address
 from chains.vault_slots import schedule_collect_for_slot
+from chains.vault_slots import should_predeploy_on_address_exposure
 from common.error_codes import ErrorCode
 from common.exceptions import APIError
 from common.permission_check import get_saas_deposit_customer_limit
+from common.permission_check import get_saas_predeploy_enabled
 from common.saas_callback import CallbackEvent
 from common.saas_callback import SaasCallback
 from common.saas_callback import send_saas_callback
@@ -96,6 +98,23 @@ class DepositService:
             raise APIError(ErrorCode.INVALID_CHAIN)
         if not project.vault_address_for_chain_type(chain.type):
             raise APIError(ErrorCode.RECIPIENT_NOT_CONFIGURED)
+
+        # EVM 原生币地址要先由平台热钱包代付 gas 部署合约才能识别入账；SaaS 未开通
+        # （累计充值未达门槛）时直接拒绝，而不是发地址后跳过部署——那样付款人打进来的钱
+        # 无法入账。该 uid 在此链已有部署好的合约时不再花 gas，照常返回。
+        # 放在建 Customer 之前：被拒的请求不新增充值用户，也就不触发 SaaS 的开通扣费。
+        if (
+            should_predeploy_on_address_exposure(chain=chain, crypto=crypto)
+            and not VaultSlot.objects.filter(
+                chain=chain,
+                usage=VaultSlotUsage.DEPOSIT,
+                customer__project=project,
+                customer__uid=uid,
+                is_deployed=True,
+            ).exists()
+            and not get_saas_predeploy_enabled(appid=project.appid)
+        ):
+            raise APIError(ErrorCode.NATIVE_RECEIVING_NOT_ENABLED)
 
         if not Customer.objects.filter(project=project, uid=uid).exists():
             customer_limit = get_saas_deposit_customer_limit(appid=project.appid)

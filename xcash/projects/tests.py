@@ -244,7 +244,8 @@ class ProjectContractReceivingTests(TestCase):
 class ProjectTestnetGateTests(TestCase):
     """主网/测试网门控：is_test 隔离两类链，防止主网与测试网代币混淆。"""
 
-    def test_invoice_receivable_methods_isolate_by_is_test(self):
+    @patch("projects.service.get_saas_predeploy_enabled", return_value=True)
+    def test_invoice_receivable_methods_isolate_by_is_test(self, _predeploy):
         mainnet = make_evm_chain(code=ChainCode.Ethereum)
         testnet = make_evm_chain(code=ChainCode.Sepolia)
 

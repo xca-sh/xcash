@@ -1663,6 +1663,12 @@ class InvoiceContractBillingValidationTests(TestCase):
 
     def setUp(self):
         cache.clear()
+        # 本类聚焦链门控；原生币收款开通（SaaS predeploy）的专项行为见 projects/tests.py
+        predeploy_patcher = patch(
+            "projects.service.get_saas_predeploy_enabled", return_value=True
+        )
+        predeploy_patcher.start()
+        self.addCleanup(predeploy_patcher.stop)
         self.project = Project.objects.create(
             name="Invoice Mixed Billing Project",
             evm_vault="0x0000000000000000000000000000000000007801",
@@ -1709,6 +1715,32 @@ class InvoiceContractBillingValidationTests(TestCase):
                 self.usdt.symbol: [self.eth_chain.code],
             },
         )
+
+    def test_native_coin_hidden_when_saas_predeploy_not_enabled(self):
+        # SaaS 未开通原生币收款：合约收款模式不提供 EVM 原生币，代币不受影响
+        with patch("projects.service.get_saas_predeploy_enabled", return_value=False):
+            self.assertEqual(
+                self.finalize(methods={}),
+                {self.usdt.symbol: [self.eth_chain.code]},
+            )
+
+    def test_native_coin_kept_in_differ_mode_when_predeploy_not_enabled(self):
+        # 钱包直收不需要部署合约，不查也不受原生币收款开通限制
+        self.project.evm_invoice_receiving_mode = InvoiceReceivingMode.Differ
+        self.project.save(update_fields=["evm_invoice_receiving_mode"])
+        DifferRecipientAddress.objects.create(
+            project=self.project,
+            chain_type=ChainType.EVM,
+            address="0x0000000000000000000000000000000000007804",
+        )
+
+        with patch(
+            "projects.service.get_saas_predeploy_enabled", return_value=False
+        ) as predeploy:
+            methods = Invoice.available_methods(self.project)
+
+        self.assertIn(self.eth_chain.code, methods[self.usdt.symbol])
+        predeploy.assert_not_called()
 
     def test_explicit_tron_rejected(self):
         # 显式要求 Tron，但全局智能合约模式下 Tron 运行时未就绪，拒绝。

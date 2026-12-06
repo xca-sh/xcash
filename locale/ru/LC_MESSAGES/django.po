@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Xcash 1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-05 16:48+0000\n"
+"POT-Creation-Date: 2026-12-06 23:48+0800\n"
 "PO-Revision-Date: 2025-09-27 02:10+0000\n"
 "Last-Translator: AI Translator <translate@xcash.com>\n"
 "Language-Team: English <team@xcash.com>\n"
@@ -56,8 +56,8 @@ msgstr "Параметры работы"
 
 #: config/settings/unfold.py:149 xcash/chains/models.py:894
 #: xcash/deposits/admin.py:122 xcash/invoices/models.py:61
-#: xcash/invoices/models.py:240 xcash/invoices/models.py:740
-#: xcash/projects/admin.py:384 xcash/projects/apps.py:8
+#: xcash/invoices/models.py:295 xcash/invoices/models.py:795
+#: xcash/projects/admin.py:389 xcash/projects/apps.py:8
 #: xcash/projects/models.py:137 xcash/projects/models.py:345
 #: xcash/templates/admin/index.html:106 xcash/webhooks/admin.py:306
 #: xcash/webhooks/models.py:21
@@ -103,12 +103,12 @@ msgstr "История пополнений"
 msgid "充值合约"
 msgstr "Контракт пополнения"
 
-#: config/settings/unfold.py:208 xcash/projects/admin.py:362
-#: xcash/projects/admin.py:410 xcash/webhooks/apps.py:8
+#: config/settings/unfold.py:208 xcash/projects/admin.py:367
+#: xcash/projects/admin.py:415 xcash/webhooks/apps.py:8
 msgid "通知"
 msgstr "Уведомление"
 
-#: config/settings/unfold.py:212 xcash/invoices/models.py:852
+#: config/settings/unfold.py:212 xcash/invoices/models.py:907
 msgid "通知事件"
 msgstr "События уведомлений"
 
@@ -125,7 +125,7 @@ msgid "公链"
 msgstr "Сети"
 
 #: config/settings/unfold.py:237 xcash/deposits/models.py:17
-#: xcash/invoices/models.py:308
+#: xcash/invoices/models.py:363
 msgid "链上转账"
 msgstr "Ончейн-перевод"
 
@@ -149,7 +149,7 @@ msgstr "Валюта"
 #: config/settings/unfold.py:265 xcash/chains/admin.py:463
 #: xcash/chains/models.py:1522 xcash/currencies/admin.py:85
 #: xcash/currencies/models.py:64 xcash/currencies/models.py:257
-#: xcash/invoices/admin.py:353 xcash/invoices/models.py:270
+#: xcash/invoices/admin.py:353 xcash/invoices/models.py:325
 msgid "加密货币"
 msgstr "Криптовалюта"
 
@@ -311,8 +311,8 @@ msgstr "Время завершения запроса"
 #: xcash/chains/models.py:927 xcash/chains/models.py:1149
 #: xcash/chains/models.py:1552 xcash/core/models.py:135
 #: xcash/core/models.py:179 xcash/deposits/admin.py:177 xcash/evm/models.py:64
-#: xcash/invoices/models.py:77 xcash/invoices/models.py:325
-#: xcash/invoices/models.py:751 xcash/invoices/models.py:854
+#: xcash/invoices/models.py:77 xcash/invoices/models.py:380
+#: xcash/invoices/models.py:806 xcash/invoices/models.py:909
 #: xcash/projects/models.py:134 xcash/tron/models.py:96
 #: xcash/webhooks/models.py:74 xcash/webhooks/models.py:131
 msgid "创建时间"
@@ -321,8 +321,8 @@ msgstr "Время создания"
 #: xcash/aml/models.py:74 xcash/chains/models.py:704
 #: xcash/chains/models.py:1097 xcash/chains/models.py:1150
 #: xcash/core/models.py:136 xcash/core/models.py:180
-#: xcash/invoices/models.py:326 xcash/invoices/models.py:752
-#: xcash/invoices/models.py:855
+#: xcash/invoices/models.py:381 xcash/invoices/models.py:807
+#: xcash/invoices/models.py:910
 msgid "更新时间"
 msgstr "Время обновления"
 
@@ -382,7 +382,7 @@ msgstr ""
 #: xcash/chains/models.py:885 xcash/chains/models.py:1061
 #: xcash/chains/models.py:1134 xcash/chains/models.py:1506
 #: xcash/currencies/models.py:263 xcash/invoices/admin.py:357
-#: xcash/invoices/models.py:277
+#: xcash/invoices/models.py:332
 #: xcash/templates/admin/core/systemwallet/change_form.html:81
 msgid "链"
 msgstr "Сеть"
@@ -431,7 +431,7 @@ msgid "最近错误时间"
 msgstr "Время последней ошибки"
 
 #: xcash/chains/admin.py:214 xcash/currencies/admin.py:49
-#: xcash/projects/admin.py:300 xcash/projects/admin.py:323
+#: xcash/projects/admin.py:305 xcash/projects/admin.py:328
 msgid "基本信息"
 msgstr "Основная информация"
 
@@ -522,7 +522,7 @@ msgstr "Принадлежность"
 #: xcash/chains/models.py:699 xcash/chains/models.py:1548
 #: xcash/core/admin.py:98 xcash/deposits/admin.py:106
 #: xcash/deposits/admin.py:117 xcash/evm/admin.py:204 xcash/evm/admin.py:221
-#: xcash/invoices/admin.py:277 xcash/invoices/models.py:315
+#: xcash/invoices/admin.py:277 xcash/invoices/models.py:370
 #: xcash/tron/admin.py:118 xcash/tron/admin.py:148 xcash/webhooks/admin.py:177
 #: xcash/webhooks/models.py:43
 msgid "状态"
@@ -633,7 +633,7 @@ msgstr "Порядковый номер"
 
 #: xcash/chains/models.py:108 xcash/currencies/models.py:59
 #: xcash/currencies/models.py:270 xcash/invoices/models.py:75
-#: xcash/invoices/models.py:750 xcash/projects/models.py:125
+#: xcash/invoices/models.py:805 xcash/projects/models.py:125
 msgid "启用"
 msgstr "Включено"
 
@@ -778,8 +778,8 @@ msgid "充值收款"
 msgstr "Сбор пополнений"
 
 #: xcash/chains/models.py:875 xcash/invoices/apps.py:8
-#: xcash/invoices/models.py:330 xcash/invoices/models.py:331
-#: xcash/invoices/models.py:827
+#: xcash/invoices/models.py:385 xcash/invoices/models.py:386
+#: xcash/invoices/models.py:882
 msgid "账单收款"
 msgstr "Сбор по счетам"
 
@@ -821,7 +821,7 @@ msgid "余额"
 msgstr "Баланс"
 
 #: xcash/chains/models.py:1080 xcash/deposits/models.py:20
-#: xcash/invoices/models.py:300
+#: xcash/invoices/models.py:355
 msgid "价值(USD)"
 msgstr "Стоимость (USD)"
 
@@ -857,7 +857,7 @@ msgstr "План сбора средств на адрес"
 msgid "充值收款地址"
 msgstr "Адрес для приема пополнений"
 
-#: xcash/chains/models.py:1481 xcash/invoices/models.py:288
+#: xcash/chains/models.py:1481 xcash/invoices/models.py:343
 msgid "账单收款地址"
 msgstr "Адрес для оплаты счета"
 
@@ -1013,57 +1013,61 @@ msgstr ""
 "Количество пользователей по депозитам достигло лимита текущего тарифного "
 "плана"
 
-#: xcash/common/error_codes.py:53
+#: xcash/common/error_codes.py:52
+msgid "尚未开通该链原生币收款，请先完成账户充值"
+msgstr "Приём нативной монеты в этой сети ещё не подключён. Сначала пополните счёт."
+
+#: xcash/common/error_codes.py:56
 msgid "不支持的计价法币"
 msgstr "Неподдерживаемая фиатная валюта для расчетов"
 
-#: xcash/common/error_codes.py:54
+#: xcash/common/error_codes.py:57
 msgid "账单收款时间错误"
 msgstr "Ошибка времени поступления платежа по счету"
 
-#: xcash/common/error_codes.py:55
+#: xcash/common/error_codes.py:58
 msgid "无效参数：sys_no"
 msgstr "Неверный параметр: sys_no"
 
-#: xcash/common/error_codes.py:56
+#: xcash/common/error_codes.py:59
 msgid "账单收款状态错误"
 msgstr "Ошибка статуса поступления платежа по счету"
 
-#: xcash/common/error_codes.py:57
+#: xcash/common/error_codes.py:60
 msgid "不允许的链与加密货币"
 msgstr "Недопустимая комбинация сети и криптовалюты"
 
-#: xcash/common/error_codes.py:59
+#: xcash/common/error_codes.py:62
 msgid "无可用账单收款方式。请确保已设置账单收款地址且 methods 可用。"
 msgstr ""
 "Нет доступных способов оплаты счета. Убедитесь, что адрес для приема "
 "платежей настроен и методы активны."
 
-#: xcash/common/error_codes.py:61
+#: xcash/common/error_codes.py:64
 msgid "待支付记录过多，请勿滥用"
 msgstr "Слишком много неоплаченных записей, пожалуйста, не злоупотребляйте"
 
-#: xcash/common/error_codes.py:62
+#: xcash/common/error_codes.py:65
 msgid "账单收款不存在"
 msgstr "Способ приема платежа по счету не существует"
 
-#: xcash/common/error_codes.py:63
+#: xcash/common/error_codes.py:66
 msgid "账单收款已过期"
 msgstr "Счет на оплату просрочен"
 
-#: xcash/common/error_codes.py:66
+#: xcash/common/error_codes.py:69
 msgid "SaaS API 令牌无效"
 msgstr "Недействительный токен SaaS API"
 
-#: xcash/common/error_codes.py:67
+#: xcash/common/error_codes.py:70
 msgid "项目不存在"
 msgstr "Проект не существует"
 
-#: xcash/common/error_codes.py:68
+#: xcash/common/error_codes.py:71
 msgid "账户已冻结"
 msgstr "Аккаунт заблокирован"
 
-#: xcash/common/error_codes.py:69
+#: xcash/common/error_codes.py:72
 msgid "收款地址不存在"
 msgstr "Адрес получателя не найден"
 
@@ -1113,7 +1117,7 @@ msgstr ""
 "средств в один слот в одну транзакцию; минимальная стоимость консолидации "
 "позволяет избежать оплаты газа за пылевые балансы."
 
-#: xcash/core/admin.py:157 xcash/projects/admin.py:369
+#: xcash/core/admin.py:157 xcash/projects/admin.py:374
 msgid "AML 筛查"
 msgstr "AML-проверка"
 
@@ -1903,7 +1907,7 @@ msgid "上次尝试时间"
 msgstr "Время последней попытки"
 
 #: xcash/invoices/admin.py:32 xcash/invoices/admin.py:33
-#: xcash/invoices/models.py:858
+#: xcash/invoices/models.py:913
 msgid "EPay 订单"
 msgstr "Заказ EPay"
 
@@ -1934,7 +1938,7 @@ msgstr ""
 msgid "订单"
 msgstr "Заказ"
 
-#: xcash/invoices/admin.py:216 xcash/invoices/models.py:256
+#: xcash/invoices/admin.py:216 xcash/invoices/models.py:311
 msgid "金额"
 msgstr "Сумма"
 
@@ -1955,7 +1959,7 @@ msgstr "Номер заказа"
 msgid "商户单号 %(out_no)s"
 msgstr "Номер заказа мерчанта: %(out_no)s"
 
-#: xcash/invoices/admin.py:308 xcash/invoices/models.py:322
+#: xcash/invoices/admin.py:308 xcash/invoices/models.py:377
 msgid "协议"
 msgstr "Протокол"
 
@@ -2040,101 +2044,101 @@ msgstr ""
 "Прямой адрес кошелька нельзя изменить после создания; чтобы заменить его, "
 "добавьте новый адрес и удалите старый"
 
-#: xcash/invoices/models.py:245
+#: xcash/invoices/models.py:300
 msgid "商户单号"
 msgstr "Номер заказа мерчанта"
 
-#: xcash/invoices/models.py:248
+#: xcash/invoices/models.py:303
 msgid "标题"
 msgstr "Заголовок"
 
-#: xcash/invoices/models.py:253
+#: xcash/invoices/models.py:308
 msgid "计价货币"
 msgstr "Валюта счета"
 
-#: xcash/invoices/models.py:262
+#: xcash/invoices/models.py:317
 msgid "支持的账单收款方式"
 msgstr "Поддерживаемые способы приема платежей по счетам"
 
-#: xcash/invoices/models.py:280 xcash/invoices/models.py:285
+#: xcash/invoices/models.py:335 xcash/invoices/models.py:340
 msgid "账单收款加密货币数量"
 msgstr "Сумма криптовалюты к получению по счету"
 
-#: xcash/invoices/models.py:293
+#: xcash/invoices/models.py:348
 msgid "账单收款开始时间"
 msgstr "Время начала приема платежа по счету"
 
-#: xcash/invoices/models.py:294
+#: xcash/invoices/models.py:349
 msgid "账单收款截止时间"
 msgstr "Время окончания приема платежа по счету"
 
-#: xcash/invoices/models.py:295 xcash/invoices/models.py:841
+#: xcash/invoices/models.py:350 xcash/invoices/models.py:896
 msgid "异步通知地址"
 msgstr "Адрес асинхронного уведомления (Webhook)"
 
-#: xcash/invoices/models.py:297
+#: xcash/invoices/models.py:352
 msgid "账单收款成功后同步跳转地址"
 msgstr "Адрес синхронного перенаправления после успешной оплаты счета"
 
-#: xcash/invoices/models.py:742 xcash/invoices/models.py:835
+#: xcash/invoices/models.py:797 xcash/invoices/models.py:890
 msgid "EPay 商户 ID"
 msgstr "ID мерчанта EPay"
 
-#: xcash/invoices/models.py:744
+#: xcash/invoices/models.py:799
 msgid "EPay 密钥"
 msgstr "Секретный ключ EPay"
 
-#: xcash/invoices/models.py:747
+#: xcash/invoices/models.py:802
 msgid "EPay 协议签名密钥。建议使用强随机字符串，不要与项目 HMAC 密钥重用。"
 msgstr ""
 "Ключ подписи протокола EPay. Рекомендуется использовать надежную случайную "
 "строку, не используйте повторно ключ HMAC проекта."
 
-#: xcash/invoices/models.py:755 xcash/invoices/models.py:833
+#: xcash/invoices/models.py:810 xcash/invoices/models.py:888
 msgid "EPay 商户"
 msgstr "Мерчант EPay"
 
-#: xcash/invoices/models.py:836
+#: xcash/invoices/models.py:891
 msgid "EPay 平台订单号"
 msgstr "Номер заказа платформы EPay"
 
-#: xcash/invoices/models.py:837
+#: xcash/invoices/models.py:892
 msgid "商户订单号"
 msgstr "Номер заказа мерчанта"
 
-#: xcash/invoices/models.py:838
+#: xcash/invoices/models.py:893
 msgid "账单收款类型"
 msgstr "Тип приема платежа по счету"
 
-#: xcash/invoices/models.py:839
+#: xcash/invoices/models.py:894
 msgid "商品名称"
 msgstr "Наименование товара"
 
-#: xcash/invoices/models.py:840
+#: xcash/invoices/models.py:895
 msgid "订单金额"
 msgstr "Сумма заказа"
 
-#: xcash/invoices/models.py:842
+#: xcash/invoices/models.py:897
 msgid "同步跳转地址"
 msgstr "Адрес синхронного перенаправления"
 
-#: xcash/invoices/models.py:843
+#: xcash/invoices/models.py:898
 msgid "业务扩展参数"
 msgstr "Дополнительные параметры бизнеса"
 
-#: xcash/invoices/models.py:844
+#: xcash/invoices/models.py:899
 msgid "签名类型"
 msgstr "Тип подписи"
 
-#: xcash/invoices/models.py:845
+#: xcash/invoices/models.py:900
 msgid "原始请求"
 msgstr "Исходный запрос"
 
-#: xcash/invoices/models.py:884
+#: xcash/invoices/models.py:939
 msgid "账单项目必须与 EPay 商户项目一致。"
 msgstr "Проект счета должен совпадать с проектом мерчанта EPay."
 
-#: xcash/invoices/models.py:887
+#: xcash/invoices/models.py:942
 msgid "EPay 商户 ID 必须与所属商户一致。"
 msgstr "ID мерчанта EPay должен совпадать с соответствующим мерчантом."
 
@@ -2186,11 +2190,11 @@ msgstr "Показать или скрыть секретный ключ"
 msgid "EPay 配置"
 msgstr "Настройка EPay"
 
-#: xcash/projects/admin.py:257
+#: xcash/projects/admin.py:262
 msgid "支持按项目名称、Appid 或通知地址搜索"
 msgstr "Поиск по названию проекта, Appid или URL уведомлений"
 
-#: xcash/projects/admin.py:308
+#: xcash/projects/admin.py:313
 msgid ""
 "创建后会自动分配 Appid 与 HMAC 密钥；收款归集地址等资金配置在项目详情页补齐。"
 msgstr ""
@@ -2198,15 +2202,15 @@ msgstr ""
 "настройки средств, как адрес сбора платежей, заполняются на странице "
 "сведений о проекте."
 
-#: xcash/projects/admin.py:312 xcash/projects/admin.py:352
+#: xcash/projects/admin.py:317 xcash/projects/admin.py:357
 msgid "安全"
 msgstr "Безопасность"
 
-#: xcash/projects/admin.py:336
+#: xcash/projects/admin.py:341
 msgid "资金"
 msgstr "Средства"
 
-#: xcash/projects/admin.py:347
+#: xcash/projects/admin.py:352
 msgid ""
 "收款归集地址一旦设置不可修改：它参与 VaultSlot 合约地址推导，变更会让历史收款"
 "地址全部失效。"
@@ -2215,57 +2219,57 @@ msgstr ""
 "вычислении адреса контракта VaultSlot, и его изменение приведет к "
 "инвалидации всех исторических адресов для приема платежей."
 
-#: xcash/projects/admin.py:376
+#: xcash/projects/admin.py:381
 msgid "查询数据源在系统设置中统一配置。"
 msgstr ""
 "Источник данных для запросов настраивается централизованно в системных "
 "настройках."
 
-#: xcash/projects/admin.py:389
+#: xcash/projects/admin.py:394
 msgid "就绪"
 msgstr "Готово"
 
-#: xcash/projects/admin.py:397
+#: xcash/projects/admin.py:402
 msgid "已就绪"
 msgstr "Готово"
 
-#: xcash/projects/admin.py:397
+#: xcash/projects/admin.py:402
 msgid "未就绪"
 msgstr "Не готово"
 
-#: xcash/projects/admin.py:400
+#: xcash/projects/admin.py:405
 msgid "环境"
 msgstr "Окружение"
 
-#: xcash/projects/admin.py:408
+#: xcash/projects/admin.py:413
 msgid "测试"
 msgstr "Тест"
 
-#: xcash/projects/admin.py:408
+#: xcash/projects/admin.py:413
 msgid "生产"
 msgstr "Продакшн"
 
-#: xcash/projects/admin.py:414
+#: xcash/projects/admin.py:419
 msgid "收款模式"
 msgstr "Режим приема платежей"
 
-#: xcash/projects/admin.py:422
+#: xcash/projects/admin.py:427
 msgid "项目状态"
 msgstr "Статус проекта"
 
-#: xcash/projects/admin.py:433
+#: xcash/projects/admin.py:438
 msgid "所有检查项已通过，项目可正常运行"
 msgstr "Все проверки пройдены, проект готов к работе"
 
-#: xcash/projects/admin.py:453
+#: xcash/projects/admin.py:458
 msgid "项目未就绪，请处理以下问题"
 msgstr "Проект не готов, устраните следующие проблемы"
 
-#: xcash/projects/admin.py:466
+#: xcash/projects/admin.py:471
 msgid "支持按客户 UID 或项目名称搜索"
 msgstr "Поиск по UID клиента или названию проекта"
 
-#: xcash/projects/admin.py:475
+#: xcash/projects/admin.py:480
 msgid "充值笔数"
 msgstr "Количество пополнений"
 

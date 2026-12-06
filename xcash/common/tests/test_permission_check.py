@@ -13,10 +13,12 @@ from django.test import override_settings
 from common.error_codes import ErrorCode
 from common.exceptions import APIError
 from common.permission_check import check_saas_permission
+from common.permission_check import fetch_saas_permission_now
 from common.permission_check import get_saas_aml_supported
 from common.permission_check import get_saas_auto_collect_enabled
 from common.permission_check import get_saas_deposit_customer_limit
 from common.permission_check import get_saas_invoice_vault_slot_limit
+from common.permission_check import get_saas_predeploy_enabled
 from common.permission_check import refresh_saas_permission
 
 
@@ -242,6 +244,68 @@ class CheckSaasPermissionTest(TestCase):
 
         # 冷缓存也按开启处理
         self.assertIs(get_saas_auto_collect_enabled(appid="XC-auto-collect-cold"), True)
+
+    @patch("common.permission_check.refresh_executor")
+    def test_predeploy_reads_cache_and_defaults_to_enabled_for_missing_key(
+        self, mock_executor
+    ):
+        cases = (
+            ({"predeploy": False}, False),
+            ({"predeploy": True}, True),
+            # 老版本 SaaS 未下发该 key 时放行，避免先升级引擎时原生币收款停摆
+            ({}, True),
+        )
+        for index, (payload, expected) in enumerate(cases):
+            appid = f"XC-predeploy-{index}"
+            cache.set(
+                f"saas:permission:{appid}",
+                {"frozen": False, "_fetched_at": time.time(), **payload},
+                None,
+            )
+            self.assertIs(get_saas_predeploy_enabled(appid=appid), expected)
+
+    @patch("common.permission_check.refresh_executor")
+    def test_predeploy_cold_cache_fetches_synchronously(self, mock_executor):
+        # 冷缓存同步拉取 SaaS：已付费商户缓存过期后的首个请求不被误拒。
+        # conftest 默认桩掉了同步拉取，这里换回真实实现，只桩 HTTP 这一层。
+        with (
+            patch(
+                "common.permission_check.fetch_saas_permission_now",
+                fetch_saas_permission_now,
+            ),
+            patch(
+                "common.permission_check._fetch_from_saas",
+                return_value={"frozen": False, "predeploy": True},
+            ) as fetch,
+        ):
+            self.assertIs(get_saas_predeploy_enabled(appid="XC-predeploy-cold"), True)
+        fetch.assert_called_once_with("XC-predeploy-cold")
+        # 拉到的权限写入缓存，后续请求直接命中
+        self.assertIsNotNone(cache.get("saas:permission:XC-predeploy-cold"))
+
+    @patch("common.permission_check.refresh_executor")
+    def test_predeploy_cold_cache_denies_when_saas_unreachable(self, mock_executor):
+        # 与其他开关的 fail-open 不同：拉不到就按未开通，新注册空账号的首个请求必然冷缓存
+        with (
+            patch(
+                "common.permission_check.fetch_saas_permission_now",
+                fetch_saas_permission_now,
+            ),
+            patch(
+                "common.permission_check._fetch_from_saas",
+                side_effect=httpx.ConnectError("down"),
+            ),
+        ):
+            self.assertIs(get_saas_predeploy_enabled(appid="XC-predeploy-down"), False)
+
+    @override_settings(IS_SAAS=False)
+    def test_predeploy_self_hosted_always_enabled(self):
+        cache.set(
+            "saas:permission:XC-self",
+            {"frozen": False, "predeploy": False, "_fetched_at": time.time()},
+            None,
+        )
+        self.assertIs(get_saas_predeploy_enabled(appid="XC-self"), True)
 
     def test_invoice_vault_slot_limit_missing_or_invalid_means_fallback(self):
         cases = (

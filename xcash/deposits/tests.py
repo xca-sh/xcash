@@ -728,6 +728,44 @@ class DepositCustomerLimitTests(TestCase):
         ):
             return DepositViewSet.as_view({"get": "address"})(request)
 
+    def test_rejects_native_address_when_predeploy_not_enabled(self):
+        # 累计充值未达门槛：不发需要平台代付部署 gas 的原生币地址（拒绝发生在建 Customer 之前）
+        self.set_permission({"predeploy": False})
+
+        response = self.call_address("new-user")
+
+        self.assertEqual(
+            response.status_code, ErrorCode.NATIVE_RECEIVING_NOT_ENABLED.status
+        )
+        self.assertEqual(
+            response.data["code"], ErrorCode.NATIVE_RECEIVING_NOT_ENABLED.code
+        )
+
+    def test_returns_already_deployed_native_address_when_predeploy_not_enabled(self):
+        # 该 uid 在此链的合约已部署，返回地址不再花 gas，照常放行
+        customer = Customer.objects.create(project=self.project, uid="old-user")
+        VaultSlot.objects.create(
+            chain=self.chain,
+            usage=VaultSlotUsage.DEPOSIT,
+            project=self.project,
+            customer=customer,
+            address=Web3.to_checksum_address("0x" + "d1" * 20),
+            salt=b"d" * 32,
+            is_deployed=True,
+        )
+        self.set_permission({"predeploy": False})
+
+        response = self.call_address("old-user")
+
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_allows_native_address_when_predeploy_enabled(self):
+        self.set_permission({"predeploy": True})
+
+        response = self.call_address("paid-user")
+
+        self.assertEqual(response.status_code, 200, response.data)
+
     def test_allows_new_customer_below_limit(self):
         self.set_permission({"max_deposit_customers": 1})
 

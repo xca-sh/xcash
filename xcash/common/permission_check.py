@@ -202,6 +202,40 @@ def get_saas_auto_collect_enabled(*, appid: str) -> bool:
     return perm.get("auto_collect", True) is not False
 
 
+def get_saas_predeploy_enabled(*, appid: str) -> bool:
+    """读取 SaaS 是否允许引擎代付 gas 预部署 EVM 原生币收款合约。
+
+    EVM 原生币收款地址必须先部署 VaultSlot 才能识别入账，部署 gas 由平台热钱包垫付，
+    而地址由商户按 uid 随意索取。SaaS 按商户累计充值下发 predeploy：从未付费的账号
+    不予垫付，挡住批量注册空账号白耗热钱包。
+
+    与其他开关的 fail-open 不同，冷缓存在这里按「未开通」处理：新注册的项目首次请求
+    必然是冷缓存，若照常放行，刷号者每个新号都能先白耗一轮 gas。为不误伤已付费但
+    缓存过期的商户，冷缓存时先同步向 SaaS 拉一次（超时数秒），拉不到才拒绝。
+    - 自托管（IS_SAAS=False）或 appid 缺失：放行。
+    - 老版本 SaaS 未下发该 key：放行，避免先升级引擎时全平台原生币收款停摆。
+    """
+    if not settings.IS_SAAS or not appid:
+        return True
+    perm = _read_saas_perm(appid)
+    if perm is None:
+        perm = fetch_saas_permission_now(appid=appid)
+        if perm is None:
+            logger.warning("saas_predeploy_permission_unavailable", appid=appid)
+            return False
+    return perm.get("predeploy", True) is not False
+
+
+def fetch_saas_permission_now(*, appid: str) -> dict | None:
+    """同步向 SaaS 拉取权限并写入缓存，返回拉到的权限；拉取失败返回 None。
+
+    只给冷缓存时必须当场判定、不能 fail-open 的开关用（见 get_saas_predeploy_enabled）；
+    常规路径仍走后台刷新，不阻塞主链路。
+    """
+    refresh_saas_permission(appid=appid)
+    return cache.get(_cache_key(appid))
+
+
 def get_saas_invoice_vault_slot_limit(*, appid: str) -> int | None:
     """读取 SaaS 下发的账单 VaultSlot 单项目单链上限。
 

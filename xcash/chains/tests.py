@@ -1901,10 +1901,10 @@ class ScheduleVaultSlotDeployGateTests(TestCase):
         executor_patch.start()
         self.addCleanup(executor_patch.stop)
 
-    def set_saas_frozen(self, *, frozen: bool):
+    def set_saas_frozen(self, *, frozen: bool, predeploy: bool = True):
         cache.set(
             self.permission_key,
-            {"frozen": frozen, "_fetched_at": time.time()},
+            {"frozen": frozen, "predeploy": predeploy, "_fetched_at": time.time()},
             None,
         )
 
@@ -1937,11 +1937,31 @@ class ScheduleVaultSlotDeployGateTests(TestCase):
 
         schedule_deploy.assert_called_once_with(self.slot.pk)
 
-    def test_cold_permission_cache_schedules_predeploy(self):
-        # 冷缓存按未冻结处理（fail-open），与 check_saas_permission 口径一致。
+    def test_predeploy_not_enabled_skips_predeploy(self):
+        # SaaS 未开通原生币收款（累计充值未达门槛）：不让热钱包代付预部署 gas。
+        self.set_saas_frozen(frozen=False, predeploy=False)
+
         schedule_deploy = self.run_task()
 
+        schedule_deploy.assert_not_called()
+
+    def test_cold_permission_cache_fetches_saas_before_predeploy(self):
+        # 冷缓存不再直接放行：同步向 SaaS 拉一次权限，开通了才部署。
+        with patch(
+            "common.permission_check.fetch_saas_permission_now",
+            return_value={"frozen": False, "predeploy": True},
+        ) as fetch:
+            schedule_deploy = self.run_task()
+
+        fetch.assert_called_once_with(appid=self.project.appid)
         schedule_deploy.assert_called_once_with(self.slot.pk)
+
+    def test_cold_permission_cache_skips_predeploy_when_saas_unreachable(self):
+        # 拉不到 SaaS 权限时按未开通处理（fail-closed），挡住新注册空账号首个请求。
+        # conftest 默认把同步拉取桩成「SaaS 不可达」
+        schedule_deploy = self.run_task()
+
+        schedule_deploy.assert_not_called()
 
     @override_settings(IS_SAAS=False)
     def test_self_hosted_ignores_saas_frozen_cache(self):

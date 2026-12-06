@@ -228,6 +228,12 @@ class VaultSlotAddressSchedulingTests(TestCase):
         )
         collect_threshold_patcher.start()
         self.addCleanup(collect_threshold_patcher.stop)
+        # 预部署执行闸门的 SaaS 开通判断（predeploy）专项见 chains/tests.py，这里统一放行。
+        predeploy_patcher = patch(
+            "common.permission_check.get_saas_predeploy_enabled", return_value=True
+        )
+        predeploy_patcher.start()
+        self.addCleanup(predeploy_patcher.stop)
         self.chain = make_evm_chain(
             code=ChainCode.Ethereum,
             rpc="http://vault-slot.local",

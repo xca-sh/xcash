@@ -48,6 +48,9 @@ class ErrorCode(Enum):
     DEPOSIT_CUSTOMER_LIMIT_REACHED = ErrorInfo(
         "4002", _("充值用户数已达到当前套餐上限"), 403
     )
+    NATIVE_RECEIVING_NOT_ENABLED = ErrorInfo(
+        "4003", _("尚未开通该链原生币收款，请先完成账户充值"), 403
+    )
 
     # Invoice
     INVALID_INVOICE_CURRENCY = ErrorInfo("5000", _("不支持的计价法币"), 400)

@@ -57,5 +57,10 @@ def _discard_saas_permission_refresh():
     from unittest.mock import Mock  # noqa: PLC0415
     from unittest.mock import patch  # noqa: PLC0415
 
-    with patch("common.permission_check.refresh_executor", return_value=Mock()):
+    # 冷缓存时的同步拉取（原生币收款开通判定）同理：默认按 SaaS 不可达处理，
+    # 不发真实请求；验证同步拉取的用例自行 patch fetch_saas_permission_now。
+    with (
+        patch("common.permission_check.refresh_executor", return_value=Mock()),
+        patch("common.permission_check.fetch_saas_permission_now", return_value=None),
+    ):
         yield

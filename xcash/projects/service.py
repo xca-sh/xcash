@@ -4,6 +4,8 @@ from chains.capabilities import ChainProductCapabilityService
 from chains.constants import CHAIN_SPECS
 from chains.models import ChainType
 from chains.vault_slots import is_chain_native_crypto
+from chains.vault_slots import should_predeploy_on_address_exposure
+from common.permission_check import get_saas_predeploy_enabled
 from currencies.models import CryptoOnChain
 from projects.models import InvoiceReceivingMode
 from projects.models import Project
@@ -39,6 +41,7 @@ class ProjectService:
         )
 
         methods: dict[str, set[str]] = {}
+        predeploy_enabled: bool | None = None
         for token in tokens:
             chain = token.chain
             crypto = token.crypto
@@ -60,6 +63,15 @@ class ProjectService:
                     chain=chain,
                 ):
                     continue
+                # EVM 原生币要平台代付 gas 预部署合约；SaaS 未开通时不提供这类支付方式。
+                # 惰性读取：没有原生币候选的项目不必查权限（冷缓存时会同步请求 SaaS）。
+                if should_predeploy_on_address_exposure(chain=chain, crypto=crypto):
+                    if predeploy_enabled is None:
+                        predeploy_enabled = get_saas_predeploy_enabled(
+                            appid=project.appid
+                        )
+                    if not predeploy_enabled:
+                        continue
             elif mode == InvoiceReceivingMode.Differ:
                 if not ProjectService._differ_invoice_receiving_ready(
                     chain=chain,
