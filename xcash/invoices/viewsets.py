@@ -91,6 +91,15 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             return [InvoicePublicIPThrottle(), InvoiceSelectMethodThrottle()]
         return super().get_throttles()
 
+    def check_throttles(self, request):
+        # DRF 默认逐个调用全部限流器（只为汇总最长的 Retry-After），不会在第一个拒绝时
+        # 停下。单号级限流器对每个新 sys_no 都会写一个限流键，于是 IP 总量桶即便已拒绝，
+        # 攻击者每换一个 sys_no 仍能在 Redis 里多造一个键。这里按顺序检查，IP 总量桶
+        # 排在最前，一旦拒绝立即返回 429，后面的单号级限流器不再执行、不再写键。
+        for throttle in self.get_throttles():
+            if not throttle.allow_request(request, self):
+                self.throttled(request, throttle.wait())
+
     def retrieve(self, request, *args, **kwargs):
         sys_no = kwargs[self.lookup_url_kwarg or self.lookup_field]
         cache_key = invoice_public_cache_key(sys_no)

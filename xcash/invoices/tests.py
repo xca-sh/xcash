@@ -1438,6 +1438,25 @@ class InvoicePublicThrottleTests(TestCase):
 
         self.assertEqual(statuses[2], 429)
 
+    def test_ip_level_rejection_does_not_create_sys_no_throttle_keys(self):
+        # IP 总量桶拒绝后必须立即返回，不能再为新 sys_no 写单号级限流键，
+        # 否则换 sys_no 的请求即便全部 429，仍可无上限地往 Redis 里造键。
+        with patch.dict(
+            InvoicePublicIPThrottle.THROTTLE_RATES, {"invoice_public_ip": "1/minute"}
+        ):
+            statuses = [
+                self.client.get(
+                    f"/v1/invoice/INV000000RANDOM{index}",
+                    REMOTE_ADDR=self.CLIENT_IP,
+                ).status_code
+                for index in range(4)
+            ]
+
+        self.assertEqual(statuses[1:], [429, 429, 429])
+        self.assertEqual(
+            len(cache.keys(f"throttle_invoice_retrieve_*{self.CLIENT_IP}*")), 1
+        )
+
 
 class InvoiceAllowedMethodsCapabilityTests(TestCase):
     def setUp(self):
