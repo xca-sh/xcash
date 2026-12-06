@@ -2,6 +2,8 @@ from django.urls import path
 from django.views.decorators.cache import never_cache
 from django_smart_ratelimit import rate_limit
 
+from common.throttles import client_ip_ratelimit_key
+
 from .otp import otp_ratelimit_key
 from .views import LoginView
 from .views import OTPSetupView
@@ -10,7 +12,7 @@ from .views import OTPVerifyView
 app_name = "users"
 
 throttled_login_view = rate_limit(
-    key="ip",
+    key=client_ip_ratelimit_key,
     rate="100/h",
     skip_if=lambda req: req.method != "POST",
 )(LoginView.as_view())

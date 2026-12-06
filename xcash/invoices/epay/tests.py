@@ -878,7 +878,7 @@ class EpaySubmitRouteTests(TestCase):
 
         backend = get_backend()
         for ip in EpaySubmitRouteTests._RATELIMIT_IPS:
-            # key 与装饰器 key="ip" 生成的 limit_key 一致：f"ip:{client_ip}"。
+            # key 与装饰器 client_ip_ratelimit_key 生成的 limit_key 一致：f"ip:{client_ip}"。
             backend.reset(f"ip:{ip}")
 
     def setUp(self):
@@ -1033,24 +1033,26 @@ class EpaySubmitRouteTests(TestCase):
     ):
         # 防止有效 pid + 错误 sign 的查询型 DoS：同一 IP 每分钟超阈值后必须返回 429。
         # 测试用 override_settings 把阈值从 60/m 调到 2/m，避免真发 60 个请求。
-        # 用独立 X-Forwarded-For，让计数 key 与其他测试隔离，避免 Redis 中遗留计数串扰。
         mock_initialize.side_effect = lambda invoice: invoice
-        # 限流默认信任 X-Forwarded-For，故 IP 维度 key 取 attacker_ip。
-        # 该 key 已在 setUp 复位限流后端（真实 Redis），无需再清 Django cache。
+        # 测试客户端对端 127.0.0.1 属于受信代理，真实 IP 取其覆写的 X-Real-IP。
+        # 攻击者每次换一个伪造的 X-Forwarded-For（模拟宿主 Nginx 透传、容器 Caddy
+        # 追加受信网关的链路），限流身份仍必须是 X-Real-IP，不能被换桶绕过。
         attacker_ip = "203.0.113.77"
 
         # 前两个请求：合法签名，应当被放行。
         first = self.client.post(
             "/epay/submit.php",
             data=self._signed_params(out_trade_no="EPAY-RATELIMIT-1"),
-            HTTP_X_FORWARDED_FOR=attacker_ip,
+            HTTP_X_REAL_IP=attacker_ip,
+            HTTP_X_FORWARDED_FOR="198.51.100.1, 127.0.0.1",
         )
         self.assertEqual(first.status_code, 302)
 
         second = self.client.post(
             "/epay/submit.php",
             data=self._signed_params(out_trade_no="EPAY-RATELIMIT-2"),
-            HTTP_X_FORWARDED_FOR=attacker_ip,
+            HTTP_X_REAL_IP=attacker_ip,
+            HTTP_X_FORWARDED_FOR="198.51.100.2, 127.0.0.1",
         )
         self.assertEqual(second.status_code, 302)
 
@@ -1059,7 +1061,8 @@ class EpaySubmitRouteTests(TestCase):
         third = self.client.post(
             "/epay/submit.php",
             data=self._signed_params(out_trade_no="EPAY-RATELIMIT-3"),
-            HTTP_X_FORWARDED_FOR=attacker_ip,
+            HTTP_X_REAL_IP=attacker_ip,
+            HTTP_X_FORWARDED_FOR="198.51.100.3, 127.0.0.1",
         )
         self.assertEqual(third.status_code, 429)
         # 限流必须在进入业务逻辑之前生效，不能空打一次 InvoiceService。

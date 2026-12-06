@@ -32,12 +32,12 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.crypto import salted_hmac
 from django.utils.http import url_has_allowed_host_and_scheme
-from django_smart_ratelimit.key_functions import get_ip_key
 from qrcode import QRCode
 from qrcode.constants import ERROR_CORRECT_M
 from qrcode.image.svg import SvgPathImage
 
 from chains.keys import MnemonicCipher
+from common.throttles import client_ip_ratelimit_key
 from users.models import User
 
 logger = logging.getLogger(__name__)
@@ -253,4 +253,4 @@ def otp_ratelimit_key(request, *_args, **_kwargs) -> str:
         user_id = request.user.pk
     if user_id:
         return f"admin-otp:user:{user_id}"
-    return f"admin-otp:{get_ip_key(request)}"
+    return f"admin-otp:{client_ip_ratelimit_key(request)}"

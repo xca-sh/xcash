@@ -4,6 +4,17 @@ from rest_framework.throttling import SimpleRateThrottle
 from common.utils.security import client_ip
 
 
+def client_ip_ratelimit_key(request, *_args, **_kwargs) -> str:
+    """django-smart-ratelimit 的 IP 维度限流 key，取值与 IP 白名单同源。
+
+    不能用库自带的 key="ip"：它在对端属于受信代理时取 X-Forwarded-For 最右侧的
+    非受信项。宿主 Nginx 按 README 模板只覆写 X-Real-IP、透传客户端的 XFF，容器
+    Caddy 对受信对端又只追加不覆写，于是客户端伪造的 XFF 会原样成为限流身份，
+    每换一个值就换一个桶。client_ip 只采信受信代理覆写的 X-Real-IP，不可伪造。
+    """
+    return f"ip:{client_ip(request) or 'unknown'}"
+
+
 class TrustedProxyIdentThrottle(SimpleRateThrottle):
     """限流身份取自受信代理判定后的真实客户端 IP。
 
