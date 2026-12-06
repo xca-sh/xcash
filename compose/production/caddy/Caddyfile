@@ -16,8 +16,11 @@
 		# 最左值来自客户端请求头，可被任意伪造，商户 IP 白名单会因此形同虚设。
 		# `proxy_set_header X-Real-IP $remote_addr` 是【覆写】语义，取 Nginx 自己看到的
 		# TCP 对端，不可伪造，所以优先采信它（README 的反代示例即按此配置）。
-		# X-Forwarded-For 作为兜底保留：宿主用 Caddy 反代时它不设 X-Real-IP，但会把
-		# 非受信来源的 X-Forwarded-For 重写为真实对端，同样不可伪造。
+		# 宿主反代必须覆写 X-Real-IP：本 Caddy 信任宿主反代，会原样采信它带来的 X-Real-IP。
+		# 宿主 Caddy 的 reverse_proxy 只重写 X-Forwarded-For，其余请求头（含客户端自带的
+		# X-Real-IP）原样透传，因此 README 的 Caddy 示例显式写了 header_up X-Real-IP {client_ip}；
+		# 不写的话客户端伪造的 X-Real-IP 会直接成为真实 IP。
+		# X-Forwarded-For 作为兜底保留：宿主反代未带 X-Real-IP 时使用。
 		client_ip_headers X-Real-IP X-Forwarded-For
 	}
 }

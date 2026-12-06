@@ -152,7 +152,7 @@ cd xcash
 SITE_DOMAIN=xcash.example.com
 ```
 
-用 Nginx 或 Caddy 将流量转发至 `http://127.0.0.1:6688`。**反向代理必须转发真实客户端 IP 与请求协议**，否则商户 IP 白名单与限流都会失效。
+用 Nginx 或 Caddy 将流量转发至 `http://127.0.0.1:6688`。**反向代理必须转发真实客户端 IP 与请求协议**，否则商户 IP 白名单与限流都会失效。系统按 `X-Real-IP` 识别客户端，反向代理必须用自己看到的地址**覆写**该请求头，不能透传客户端自带的值，否则任何人都能伪造 IP 绕过白名单与限流。换用其他反代时同样如此。
 
 **Nginx 示例：**
 
@@ -165,11 +165,13 @@ location / {
 }
 ```
 
-**Caddy 示例**（自动转发所需请求头）：
+**Caddy 示例**（Caddy 会原样透传客户端自带的 `X-Real-IP`，必须显式覆写）：
 
 ```caddyfile
 xcash.example.com {
-    reverse_proxy 127.0.0.1:6688
+    reverse_proxy 127.0.0.1:6688 {
+        header_up X-Real-IP {client_ip}
+    }
 }
 ```
 

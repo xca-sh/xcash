@@ -153,7 +153,7 @@ Edit `.env` to set the domain, and make sure its DNS resolves to the server:
 SITE_DOMAIN=xcash.example.com
 ```
 
-Forward traffic to `http://127.0.0.1:6688` with Nginx or Caddy. **Your reverse proxy must forward the real client IP and request protocol**, otherwise merchant IP allowlists and rate limits stop working.
+Forward traffic to `http://127.0.0.1:6688` with Nginx or Caddy. **Your reverse proxy must forward the real client IP and request protocol**, otherwise merchant IP allowlists and rate limits stop working. The client is identified by `X-Real-IP`, so the reverse proxy must **overwrite** that header with the address it sees rather than pass through a client-supplied value; otherwise anyone can spoof an IP to bypass allowlists and rate limits. The same applies to any other reverse proxy.
 
 **Nginx:**
 
@@ -166,11 +166,13 @@ location / {
 }
 ```
 
-**Caddy** (forwards the required headers automatically):
+**Caddy** (Caddy passes a client-supplied `X-Real-IP` through unchanged, so it must be overwritten explicitly):
 
 ```caddyfile
 xcash.example.com {
-    reverse_proxy 127.0.0.1:6688
+    reverse_proxy 127.0.0.1:6688 {
+        header_up X-Real-IP {client_ip}
+    }
 }
 ```
 
