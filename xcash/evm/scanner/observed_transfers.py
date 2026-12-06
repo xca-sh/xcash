@@ -11,6 +11,7 @@ from web3.exceptions import TransactionNotFound
 
 from chains.models import Chain
 from chains.models import TxHash
+from chains.models import VaultSlot
 from chains.service import MAX_TRANSFER_VALUE
 from chains.service import ObservedTransferPayload
 from chains.service import TransferService
@@ -43,6 +44,8 @@ class ParsedEvmTransferLog:
     crypto: Any
     value: Decimal
     amount: Decimal
+    # 来自 XcashNativeReceived 事件（原生币入账），而非 ERC20 Transfer。
+    is_native_event: bool = False
 
 
 class EvmObservedTransferProcessor:
@@ -74,6 +77,10 @@ class EvmObservedTransferProcessor:
             )
             is not None
         ]
+        candidate_logs = cls._drop_native_events_outside_vault_slots(
+            chain=chain,
+            logs=candidate_logs,
+        )
         internal_tx_hashes = cls._known_internal_tx_hashes(
             chain=chain,
             logs=candidate_logs,
@@ -86,6 +93,35 @@ class EvmObservedTransferProcessor:
             logs=parsed_logs,
             rpc_client=rpc_client,
         )
+
+    @staticmethod
+    def _drop_native_events_outside_vault_slots(
+        *,
+        chain: Chain,
+        logs: list[ParsedEvmTransferLog],
+    ) -> list[ParsedEvmTransferLog]:
+        """原生币入账事件只认系统派生的 VaultSlot 合约发出的那一份。
+
+        XcashNativeReceived 的发出方就是收款地址本身，任何合约都能自行 emit 同签名事件。
+        观察集里还有商户自行登记、不验证所有权的钱包直收地址：商户若登记一个自己部署
+        的合约，即可不付款就伪造任意金额的原生币入账。真正的原生币入账只会发生在
+        VaultSlot 上（直收地址是 EOA，原生币打进去不触发任何事件），故按 VaultSlot
+        收紧。跨链槽位已在候选匹配阶段补建，这里直接查本链行即可。
+        """
+        native_recipients = {log.to_address for log in logs if log.is_native_event}
+        if not native_recipients:
+            return logs
+        vault_slot_addresses = set(
+            VaultSlot.objects.filter(
+                chain=chain,
+                address__in=native_recipients,
+            ).values_list("address", flat=True)
+        )
+        return [
+            log
+            for log in logs
+            if not log.is_native_event or log.to_address in vault_slot_addresses
+        ]
 
     @staticmethod
     def _known_internal_tx_hashes(
@@ -192,6 +228,7 @@ class EvmObservedTransferProcessor:
             crypto=chain.native_coin,
             value=value,
             amount=value.scaleb(-chain.native_coin.get_decimals(chain)),
+            is_native_event=True,
         )
 
     @classmethod

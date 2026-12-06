@@ -115,6 +115,39 @@ class EvmLogScannerTests(TestCase):
         }
 
     @patch("chains.service.TransferService.enqueue_processing")
+    def test_native_event_emitted_by_merchant_registered_contract_is_ignored(
+        self, enqueue_mock
+    ):
+        # 钱包直收地址登记不验证所有权：商户登记自己部署的合约后，可让它自行 emit
+        # XcashNativeReceived 伪造原生币入账。原生币入账只认 VaultSlot 发出的事件。
+        fake_slot = Web3.to_checksum_address("0x" + "cc" * 20)
+        # 测试链是测试网，直收地址只对测试项目参与匹配。
+        test_project = Project.objects.create(
+            name="Native Scanner Test Project",
+            webhook="https://example.com/webhook",
+            is_test=True,
+        )
+        DifferRecipientAddress.objects.create(
+            project=test_project,
+            chain_type=self.chain.type,
+            address=fake_slot,
+        )
+        log = self._build_native_log(slot_address=fake_slot)
+        rpc = Mock()
+        rpc.get_transaction_receipt.return_value = self._build_receipt(log)
+        rpc.get_block_timestamp.return_value = 1_700_000_000
+
+        EvmLogScanner._process_logs(
+            chain=self.chain,
+            logs=[log],
+            rpc_client=rpc,
+            token_registry={},
+        )
+
+        self.assertFalse(Transfer.objects.exists())
+        enqueue_mock.assert_not_called()
+
+    @patch("chains.service.TransferService.enqueue_processing")
     def test_native_deposit_from_merchant_wallet_is_observed(self, enqueue_mock):
         DifferRecipientAddress.objects.create(
             project=self.project,
