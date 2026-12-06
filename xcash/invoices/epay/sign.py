@@ -52,4 +52,10 @@ def verify_epay_v1_sign(params: Mapping[str, object], key: str) -> bool:
         return False
 
     expected_sign = build_epay_v1_sign(params, key)
-    return hmac.compare_digest(normalize_epay_value(supplied_sign), expected_sign)
+    # 按 bytes 恒时比较：compare_digest 遇到含非 ASCII 字符的 str 会抛 TypeError。
+    # 若放任其冒成 500，而不存在/停用的 pid 在验签前就回 400，攻击者用非 ASCII
+    # sign 即可区分出活跃 pid，绕过下单入口统一回 "fail" 的反枚举设计。
+    return hmac.compare_digest(
+        normalize_epay_value(supplied_sign).encode("utf-8"),
+        expected_sign.encode("utf-8"),
+    )

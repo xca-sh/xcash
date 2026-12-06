@@ -90,6 +90,9 @@ class EpaySignatureTests(TestCase):
         params["sign"] = "bad-sign"
         self.assertFalse(verify_epay_v1_sign(params, "epay-secret"))
 
+        params["sign"] = "é" * 32
+        self.assertFalse(verify_epay_v1_sign(params, "epay-secret"))
+
     def test_format_epay_money_outputs_two_decimal_places(self):
         self.assertEqual(format_epay_money(Decimal("18")), "18.00")
         self.assertEqual(format_epay_money(Decimal("18.5")), "18.50")
@@ -1022,6 +1025,22 @@ class EpaySubmitRouteTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
+
+    @patch("invoices.epay.service.check_saas_permission")
+    def test_non_ascii_sign_for_active_pid_returns_fail_like_unknown_pid(
+        self, mock_check
+    ):
+        # 活跃 pid 配非 ASCII sign 必须与不存在的 pid 一样回 400 "fail"，
+        # 否则 500 与 400 的差异会成为枚举活跃 pid 的预言机。
+        for pid in (str(self.merchant.pid), "999999"):
+            params = self._signed_params(pid=pid)
+            params["sign"] = "é" * 32
+
+            response = self.client.post("/epay/submit.php", data=params)
+
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.content, b"fail")
+        mock_check.assert_not_called()
 
     @override_settings(EPAY_SUBMIT_RATE_LIMIT="2/m")
     @patch("invoices.epay.service.InvoiceService.initialize_invoice")
