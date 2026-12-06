@@ -27,19 +27,25 @@ def keyword_param(params) -> str:
 
 
 def parse_iso_datetime(value: str, name: str):
-    """解析 ISO8601 时间，非法一律 400；无时区的按 UTC。
+    """解析 ISO8601 时间并统一换算为 UTC，非法一律 400；无时区的按 UTC。
 
     格式正确但取值越界（13 月、2 月 31 日、0 年等）时 parse_datetime 抛 ValueError
     而非返回 None，两种情况都按参数错误处理，避免 500。
+
+    必须换算成 UTC 再交给数据库：parse_datetime 接受最大 ±23:59 的时区偏移，而
+    PostgreSQL 只接受 ±15:59，原样带偏移查询会抛 DataError。换算时落到 1~9999 年
+    之外（如 9999-12-31T23:59:59-23:59）抛 OverflowError，同样按参数错误处理。
     """
     try:
         dt = parse_datetime(value)
-    except ValueError:
+        if dt is not None:
+            if timezone.is_naive(dt):
+                dt = timezone.make_aware(dt, UTC)
+            dt = dt.astimezone(UTC)
+    except (ValueError, OverflowError):
         dt = None
     if dt is None:
         raise APIError(ErrorCode.PARAMETER_ERROR, f"{name} 不是合法的 ISO8601 时间")
-    if timezone.is_naive(dt):
-        dt = timezone.make_aware(dt, UTC)
     return dt
 
 
