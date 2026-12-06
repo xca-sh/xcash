@@ -200,6 +200,15 @@ class TestStatsSummaryAggregation:
         resp = client.get(url, HTTP_AUTHORIZATION=AUTH)
         assert resp.status_code == 400
 
+    def test_out_of_range_timestamp_returns_400(self, client, project):
+        url = (
+            f"/saas/v1/projects/{project.appid}/stats/summary"
+            "?cur_start=2026-13-45T99:99:99Z&cur_end=2026-04-18T00:00:00Z"
+            "&prev_start=2026-03-01T00:00:00Z&prev_end=2026-03-18T00:00:00Z"
+        )
+        resp = client.get(url, HTTP_AUTHORIZATION=AUTH)
+        assert resp.status_code == 400
+
     def test_missing_timestamp_returns_400(self, client, project):
         url = (
             f"/saas/v1/projects/{project.appid}/stats/summary"

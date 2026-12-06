@@ -154,6 +154,19 @@ class TestInvoiceListFilters:
         )
         assert resp.status_code == 400
 
+    @pytest.mark.parametrize(
+        "value",
+        ["2026-13-45T99:99:99Z", "2026-02-31T00:00:00Z", "0000-01-01T00:00:00Z"],
+    )
+    def test_out_of_range_datetime_returns_400(self, client, env, invoices, value):
+        # 格式正确但取值越界：parse_datetime 抛 ValueError，曾经变成 500
+        resp = get_json(
+            client,
+            f"/saas/v1/projects/{env['project'].appid}/invoices",
+            created_after=value,
+        )
+        assert resp.status_code == 400
+
     def test_reversed_range_returns_400(self, client, env, invoices):
         now = timezone.now()
         resp = get_json(

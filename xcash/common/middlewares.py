@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from django.conf import settings
 from django.http import HttpRequest
+from django.http import JsonResponse
 from django.middleware.locale import LocaleMiddleware
 from django.urls import Resolver404
 from django.urls import resolve
@@ -50,6 +51,37 @@ class AdminSessionTimeoutMiddleware:
             "operational-inspection",
             "admin-path-redirect",
         }
+
+
+def is_text_encoding(name: str) -> bool:
+    """charset 是否为可用于 bytes ↔ str 的文本编码。
+
+    rot_13、zlib_codec、bz2_codec 等是 Python 的「非文本编解码器」：codecs.lookup 能查到，
+    Django 也会把它设为 request.encoding，但 bytes.decode 时抛 LookupError。
+    """
+    try:
+        "".encode(name)
+    except LookupError:
+        return False
+    return True
+
+
+class RejectNonTextCharsetMiddleware:
+    """Content-Type 的 charset 不是文本编码时直接返回 400。
+
+    Django 构造请求时只用 codecs.lookup 校验 charset，非文本编解码器会原样成为
+    request.encoding，之后 DRF 解析器、表单解析、CSRF 读 request.POST 解码请求体时抛
+    LookupError 变成 500。必须放在任何读取请求体的中间件之前。
+    查不到的 charset 由 Django 自行忽略（回退 DEFAULT_CHARSET），无需处理。
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.encoding and not is_text_encoding(request.encoding):
+            return JsonResponse({"detail": "Unsupported request charset"}, status=400)
+        return self.get_response(request)
 
 
 class XcashLocaleMiddleware(LocaleMiddleware):

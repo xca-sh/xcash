@@ -268,6 +268,8 @@ AUTH_PASSWORD_VALIDATORS = [
 # https://docs.djangoproject.com/en/dev/ref/settings/#middleware
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # 非文本 charset（rot_13 等）解码请求体会抛 LookupError；须在任何读取请求体的中间件之前
+    "common.middlewares.RejectNonTextCharsetMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     # 在 Django LocaleMiddleware 基础上，把不支持的浏览器语言回退英文（见类注释）。
     "common.middlewares.XcashLocaleMiddleware",

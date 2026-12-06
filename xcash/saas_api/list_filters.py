@@ -26,16 +26,28 @@ def keyword_param(params) -> str:
     return params.get("q", "").strip()[:KEYWORD_MAX_LENGTH]
 
 
-def parse_datetime_param(params, name: str):
-    value = params.get(name, "").strip()
-    if not value:
-        return None
-    dt = parse_datetime(value)
+def parse_iso_datetime(value: str, name: str):
+    """解析 ISO8601 时间，非法一律 400；无时区的按 UTC。
+
+    格式正确但取值越界（13 月、2 月 31 日、0 年等）时 parse_datetime 抛 ValueError
+    而非返回 None，两种情况都按参数错误处理，避免 500。
+    """
+    try:
+        dt = parse_datetime(value)
+    except ValueError:
+        dt = None
     if dt is None:
         raise APIError(ErrorCode.PARAMETER_ERROR, f"{name} 不是合法的 ISO8601 时间")
     if timezone.is_naive(dt):
         dt = timezone.make_aware(dt, UTC)
     return dt
+
+
+def parse_datetime_param(params, name: str):
+    value = params.get(name, "").strip()
+    if not value:
+        return None
+    return parse_iso_datetime(value, name)
 
 
 def filter_created_range(queryset, params, field: str = "created_at"):

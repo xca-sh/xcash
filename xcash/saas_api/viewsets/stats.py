@@ -16,7 +16,6 @@ from django.db.models import Count
 from django.db.models import Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -24,6 +23,7 @@ from rest_framework.viewsets import GenericViewSet
 from saas_api.authentication import SaasTokenAuthentication
 from saas_api.invoice_status import DISPLAY_STATUS_FILTERS
 from saas_api.list_filters import filter_invoices
+from saas_api.list_filters import parse_iso_datetime
 
 from common.error_codes import ErrorCode
 from common.exceptions import APIError
@@ -36,12 +36,7 @@ def _parse_iso(value: str | None, name: str):
     """解析 ISO8601 时间字符串，缺失或格式错误时抛出 400。"""
     if not value:
         raise APIError(ErrorCode.PARAMETER_ERROR, f"{name} 必填")
-    dt = parse_datetime(value)
-    if dt is None:
-        raise APIError(ErrorCode.PARAMETER_ERROR, f"{name} 不是合法的 ISO8601 时间")
-    if timezone.is_naive(dt):
-        dt = timezone.make_aware(dt, timezone.utc)
-    return dt
+    return parse_iso_datetime(value, name)
 
 
 class StatsViewSet(GenericViewSet):
