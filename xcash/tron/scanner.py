@@ -18,6 +18,8 @@ from tron.client import TronHttpClient
 from chains.models import Chain
 from chains.models import ChainType
 from chains.models import VaultSlot
+from chains.registry import RecipientTransferCandidate
+from chains.registry import accept_recipient_transfers
 from chains.registry import match_recipient_addresses
 from chains.scanning import check_scan_round_deadline
 from chains.service import MAX_TRANSFER_VALUE
@@ -671,24 +673,49 @@ class TronScanner:
         chain: Chain,
         candidates: list[ParsedTronTransferEvent],
     ) -> list[ParsedTronTransferEvent]:
+        """筛出应当落库的入账：VaultSlot 照收，业务收款地址上的转入交给登记方判定。
+
+        钱包直收地址等业务收款地址先按地址粗筛，再由登记它的业务按入账本身判定是否落库
+        （chains.registry.accept_recipient_transfers）：直收地址无所有权证明，登记一个
+        高频地址就能把它的全部流水引进来。Tron 候选自带区块时间，判定不需要额外请求。
+        """
         if not candidates:
             return []
         candidate_addresses = {event.observed.to_address for event in candidates}
-        matched_addresses = VaultSlot.matched_addresses_for_candidates(
+        vault_slot_addresses = VaultSlot.matched_addresses_for_candidates(
             chain=chain,
             candidates=candidate_addresses,
         )
-        # VaultSlot 之外的业务收款地址（如钱包直收地址）由业务模块登记，见 chains.registry。
-        matched_addresses |= match_recipient_addresses(
+        business_addresses = match_recipient_addresses(
             chain=chain,
-            candidates=candidate_addresses,
+            candidates=candidate_addresses - vault_slot_addresses,
         )
-        if not matched_addresses:
-            return []
+        business_positions = [
+            position
+            for position, event in enumerate(candidates)
+            if event.observed.to_address in business_addresses
+        ]
+        accepted_indexes = accept_recipient_transfers(
+            chain=chain,
+            transfers=[
+                RecipientTransferCandidate(
+                    to_address=observed.to_address,
+                    crypto_id=observed.crypto.pk,
+                    amount=observed.amount,
+                    tx_hash=observed.tx_hash,
+                    occurred_at=lambda occurred_at=observed.datetime: occurred_at,
+                )
+                for observed in (
+                    candidates[position].observed for position in business_positions
+                )
+            ],
+        )
+        accepted_positions = {business_positions[index] for index in accepted_indexes}
         return [
             event
-            for event in candidates
-            if event.observed.to_address in matched_addresses
+            for position, event in enumerate(candidates)
+            if event.observed.to_address in vault_slot_addresses
+            or position in accepted_positions
         ]
 
     @classmethod

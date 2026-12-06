@@ -10,7 +10,8 @@ deposits）。这些上层模块在各自 AppConfig.ready() 里把实现登记�
 - 链族 ChainFamily：链适配器、VaultSlot 后端，以及链循环每轮的扫描、终局轮询与派发三步。
   新增链族 = 新建 app 并登记，不改 chains。
 - 入账业务处理器 TransferHandler：把一笔外部入账匹配为某类业务，确认后推进该业务。
-- 收款地址来源 RecipientAddressSource：VaultSlot 之外、扫描器也必须识别的业务收款地址。
+- 收款地址来源 RecipientAddressSource：VaultSlot 之外、扫描器也必须识别的业务收款地址，
+  以及这些地址上哪些入账值得落库（由登记方按业务判定）。
 
 登记只发生在进程启动的 ready() 阶段，之后只读，因此不需要加锁。
 """
@@ -18,6 +19,7 @@ deposits）。这些上层模块在各自 AppConfig.ready() 里把实现登记�
 from __future__ import annotations
 
 from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
@@ -28,6 +30,9 @@ from django.core.exceptions import ImproperlyConfigured
 from chains.constants import BURN_ADDRESSES
 
 if TYPE_CHECKING:
+    from datetime import datetime
+    from decimal import Decimal
+
     from chains.adapters import AdapterInterface
     from chains.constants import VaultSlotContractAddresses
     from chains.models import Chain
@@ -107,11 +112,31 @@ class TransferHandler:
 
 
 @dataclass(frozen=True, kw_only=True)
+class RecipientTransferCandidate:
+    """扫描器交给业务收款地址来源判定的一笔入账候选（收款方已命中某个业务收款地址）。"""
+
+    to_address: str
+    crypto_id: int
+    amount: Decimal
+    tx_hash: str
+    # 区块时间按需解析：EVM 日志不带区块时间，解析要多一次 RPC，只在判定确实需要时调用。
+    occurred_at: Callable[[], datetime]
+
+
+@dataclass(frozen=True, kw_only=True)
 class RecipientAddressSource:
-    """VaultSlot 之外的业务收款地址来源，签名为 (*, chain, candidates) -> set[str]。"""
+    """VaultSlot 之外的业务收款地址来源。
+
+    - match_addresses：(*, chain, candidates) -> set[str]，候选地址中属于本来源的部分，
+      扫描器据此做第一道按地址的粗筛。
+    - accept_transfers：(*, chain, transfers) -> set[int]，收款方命中业务地址的入账候选中
+      应当落库的下标。业务收款地址不是系统派生的 VaultSlot，地址上的转入大多与本系统
+      无关，落库与否必须由登记它的业务按入账本身判定，否则会被高频地址放大。
+    """
 
     name: str
     match_addresses: Callable[..., set[str]]
+    accept_transfers: Callable[..., set[int]]
 
 
 _chain_families: dict[str, ChainFamily] = {}
@@ -186,3 +211,15 @@ def match_recipient_addresses(*, chain: Chain, candidates: set[str]) -> set[str]
     for source in _recipient_address_sources.values():
         matched |= source.match_addresses(chain=chain, candidates=candidates)
     return matched
+
+
+def accept_recipient_transfers(
+    *, chain: Chain, transfers: Sequence[RecipientTransferCandidate]
+) -> set[int]:
+    """收款方命中业务收款地址的入账候选，返回至少一个来源认可落库的下标。"""
+    if not transfers:
+        return set()
+    accepted: set[int] = set()
+    for source in _recipient_address_sources.values():
+        accepted |= source.accept_transfers(chain=chain, transfers=transfers)
+    return accepted

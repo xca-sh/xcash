@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
 import structlog
@@ -12,6 +13,8 @@ from web3.exceptions import TransactionNotFound
 from chains.models import Chain
 from chains.models import TxHash
 from chains.models import VaultSlot
+from chains.registry import RecipientTransferCandidate
+from chains.registry import accept_recipient_transfers
 from chains.service import MAX_TRANSFER_VALUE
 from chains.service import ObservedTransferPayload
 from chains.service import TransferService
@@ -77,9 +80,13 @@ class EvmObservedTransferProcessor:
             )
             is not None
         ]
-        candidate_logs = cls._drop_native_events_outside_vault_slots(
+        # 区块时间缓存由收款方判定与落库共用：判定阶段解析过的区块，落库时不再请求。
+        timestamp_cache: dict[int, int] = {}
+        candidate_logs = cls._filter_by_recipient_kind(
             chain=chain,
             logs=candidate_logs,
+            rpc_client=rpc_client,
+            timestamp_cache=timestamp_cache,
         )
         internal_tx_hashes = cls._known_internal_tx_hashes(
             chain=chain,
@@ -92,36 +99,96 @@ class EvmObservedTransferProcessor:
             chain=chain,
             logs=parsed_logs,
             rpc_client=rpc_client,
+            timestamp_cache=timestamp_cache,
         )
 
-    @staticmethod
-    def _drop_native_events_outside_vault_slots(
+    @classmethod
+    def _filter_by_recipient_kind(
+        cls,
         *,
         chain: Chain,
         logs: list[ParsedEvmTransferLog],
+        rpc_client: EvmScannerRpcClient,
+        timestamp_cache: dict[int, int],
     ) -> list[ParsedEvmTransferLog]:
-        """原生币入账事件只认系统派生的 VaultSlot 合约发出的那一份。
+        """按收款方类别决定日志能否落库：VaultSlot 照收，其余收款地址交给业务判定。
 
-        XcashNativeReceived 的发出方就是收款地址本身，任何合约都能自行 emit 同签名事件。
-        观察集里还有商户自行登记、不验证所有权的钱包直收地址：商户若登记一个自己部署
-        的合约，即可不付款就伪造任意金额的原生币入账。真正的原生币入账只会发生在
-        VaultSlot 上（直收地址是 EOA，原生币打进去不触发任何事件），故按 VaultSlot
-        收紧。跨链槽位已在候选匹配阶段补建，这里直接查本链行即可。
+        - 原生币入账事件只认系统派生的 VaultSlot 合约发出的那一份。XcashNativeReceived
+          的发出方就是收款地址本身，任何合约都能自行 emit 同签名事件；观察集里还有商户
+          自行登记、不验证所有权的钱包直收地址，商户登记一个自己部署的合约即可不付款
+          伪造任意金额的原生币入账。真正的原生币入账只会发生在 VaultSlot 上（直收地址是
+          EOA，原生币打进去不触发任何事件）。
+        - 发往钱包直收地址等业务收款地址的 ERC20 转入，由登记该地址的业务按入账本身判定
+          是否落库（chains.registry.accept_recipient_transfers），挡住高频地址的流水放大。
+
+        跨链槽位已在候选匹配阶段补建，这里直接查本链 VaultSlot 行即可。
         """
-        native_recipients = {log.to_address for log in logs if log.is_native_event}
-        if not native_recipients:
+        if not logs:
             return logs
-        vault_slot_addresses = set(
-            VaultSlot.objects.filter(
-                chain=chain,
-                address__in=native_recipients,
-            ).values_list("address", flat=True)
+        vault_slot_addresses = VaultSlot.matched_addresses_for_candidates(
+            chain=chain,
+            candidates={log.to_address for log in logs},
         )
+        # 原生事件不在此列：发往非 VaultSlot 的原生事件一律丢弃。
+        business_positions = [
+            position
+            for position, log in enumerate(logs)
+            if not log.is_native_event and log.to_address not in vault_slot_addresses
+        ]
+        accepted_indexes = accept_recipient_transfers(
+            chain=chain,
+            transfers=[
+                RecipientTransferCandidate(
+                    to_address=log.to_address,
+                    crypto_id=log.crypto.pk,
+                    amount=log.amount,
+                    tx_hash=log.tx_hash,
+                    occurred_at=partial(
+                        cls.block_datetime,
+                        rpc_client=rpc_client,
+                        timestamp_cache=timestamp_cache,
+                        block_number=log.block_number,
+                    ),
+                )
+                for log in (logs[position] for position in business_positions)
+            ],
+        )
+        accepted_positions = {business_positions[index] for index in accepted_indexes}
         return [
             log
-            for log in logs
-            if not log.is_native_event or log.to_address in vault_slot_addresses
+            for position, log in enumerate(logs)
+            if log.to_address in vault_slot_addresses or position in accepted_positions
         ]
+
+    @staticmethod
+    def block_timestamp(
+        *,
+        rpc_client: EvmScannerRpcClient,
+        timestamp_cache: dict[int, int],
+        block_number: int,
+    ) -> int:
+        timestamp = timestamp_cache.get(block_number)
+        if timestamp is None:
+            timestamp = rpc_client.get_block_timestamp(block_number=block_number)
+            timestamp_cache[block_number] = timestamp
+        return timestamp
+
+    @classmethod
+    def block_datetime(
+        cls,
+        *,
+        rpc_client: EvmScannerRpcClient,
+        timestamp_cache: dict[int, int],
+        block_number: int,
+    ) -> datetime:
+        return datetime.fromtimestamp(
+            cls.block_timestamp(
+                rpc_client=rpc_client,
+                timestamp_cache=timestamp_cache,
+                block_number=block_number,
+            ),
+            tz=timezone.get_current_timezone(),
+        )
 
     @staticmethod
     def _known_internal_tx_hashes(
@@ -310,6 +377,7 @@ class EvmObservedTransferProcessor:
         chain: Chain,
         logs: list[ParsedEvmTransferLog],
         rpc_client: EvmScannerRpcClient,
+        timestamp_cache: dict[int, int],
     ) -> None:
         """逐条外部入账事件幂等落库。
 
@@ -330,7 +398,6 @@ class EvmObservedTransferProcessor:
         落库失败同理：任何异常都原样上抛，不按单事件跳过（见 create_observed_transfer
         调用处的说明）。
         """
-        timestamp_cache: dict[int, int] = {}
         receipt_cache: dict[str, dict[str, Any] | None] = {}
 
         for log in logs:
@@ -357,12 +424,11 @@ class EvmObservedTransferProcessor:
                     f"block_log_index={log.block_log_index}"
                 )
 
-            timestamp = timestamp_cache.get(log.block_number)
-            if timestamp is None:
-                timestamp = rpc_client.get_block_timestamp(
-                    block_number=log.block_number
-                )
-                timestamp_cache[log.block_number] = timestamp
+            timestamp = cls.block_timestamp(
+                rpc_client=rpc_client,
+                timestamp_cache=timestamp_cache,
+                block_number=log.block_number,
+            )
 
             observed = ObservedTransferPayload(
                 chain=chain,

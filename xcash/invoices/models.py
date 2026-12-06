@@ -218,6 +218,61 @@ class DifferRecipientAddress(models.Model):
             ).values_list("address", flat=True)
         )
 
+    @staticmethod
+    def settleable_transfer_indexes(*, chain, transfers) -> set[int]:
+        """扫链热路径：直收地址上的入账候选，只保留可能结算某张账单的那部分（返回下标）。
+
+        直收地址登记无需所有权证明，地址上的转入大多与本系统无关：登记一个交易所热钱包
+        就能把它的全部流水引进来，每笔都要落库、入处理队列、轮询确认。直收地址的转入
+        唯一的业务用途是结算账单，而 InvoiceService.try_match_invoice 要求同链同币、
+        收款地址与 pay_amount 精确相等、账单未绑定其他转账、截止时间不早于区块时间；
+        这里在落库前套用同一组判据，对不上的转入不落库。放大上限因此不超过账单数。
+
+        判据只能比 try_match_invoice 宽、不能更窄，否则会漏掉能结算账单的付款：
+        - 只判截止时间，不判开始时间；精确的起止窗口仍由 try_match_invoice 判定。
+        - 已绑定本笔交易的账单仍算命中，回扫同一笔转账时照常走落库的幂等刷新。
+        - 截止时间晚于当前时刻时区块时间必然更早，无需解析；只有账单已过截止（扫描积压
+          后追扫）才解析区块时间，EVM 上这是额外一次 RPC，按区块缓存。
+
+        代价：直收地址上付错金额、过期后才付款的转入不再落未归类记录。直收地址是商户
+        自有钱包，这些转入商户在钱包里仍可见。
+        """
+        if not transfers:
+            return set()
+        rows = (
+            Invoice.objects.filter(
+                Q(transfer__isnull=True)
+                | Q(transfer__hash__in={transfer.tx_hash for transfer in transfers}),
+                chain=chain,
+                status__in=[InvoiceStatus.WAITING, InvoiceStatus.EXPIRED],
+                pay_address__in={transfer.to_address for transfer in transfers},
+                crypto_id__in={transfer.crypto_id for transfer in transfers},
+                pay_amount__in={transfer.amount for transfer in transfers},
+            )
+            # 清掉默认排序，否则 created_at 会混进 GROUP BY，聚合失效。
+            .order_by()
+            .values("pay_address", "crypto_id", "pay_amount")
+            .annotate(latest_expires_at=Max("expires_at"))
+        )
+        # Decimal 按数值判等、哈希，10.05 与 10.050000 是同一个键，与数据库的数值比较一致。
+        latest_expires_at = {
+            (row["pay_address"], row["crypto_id"], row["pay_amount"]): row[
+                "latest_expires_at"
+            ]
+            for row in rows
+        }
+        now = timezone.now()
+        accepted: set[int] = set()
+        for index, transfer in enumerate(transfers):
+            expires_at = latest_expires_at.get(
+                (transfer.to_address, transfer.crypto_id, transfer.amount)
+            )
+            if expires_at is None:
+                continue
+            if expires_at >= now or expires_at >= transfer.occurred_at():
+                accepted.add(index)
+        return accepted
+
 
 def unfinished_invoice_q() -> Q:
     """未完结账单：待支付（含已观察到付款、等待确认），或已过期但已绑定链上付款

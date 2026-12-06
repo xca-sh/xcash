@@ -54,6 +54,8 @@ from currencies.models import Crypto
 from currencies.models import CryptoOnChain
 from currencies.models import Fiat
 from invoices.models import DifferRecipientAddress
+from invoices.models import Invoice
+from invoices.models import InvoiceStatus
 from projects.models import Customer
 from projects.models import Project
 
@@ -1895,6 +1897,23 @@ class TronScannerTests(TestCase):
             "data": f"{int(value):064x}",
         }
 
+    def _create_differ_invoice(self, *, crypto: Crypto, pay_amount: Decimal) -> Invoice:
+        """以 watch_address 为钱包直收地址、待支付的账单：直收地址上只有能结算账单的转入才落库。"""
+        return Invoice.objects.create(
+            project=self.project,
+            out_no=f"tron-differ-{crypto.symbol}-{pay_amount}",
+            title="Tron differ invoice",
+            currency_id="USD",
+            amount=pay_amount,
+            methods={crypto.symbol: [self.chain.code]},
+            chain=self.chain,
+            crypto=crypto,
+            pay_address=self.watch_address,
+            pay_amount=pay_amount,
+            status=InvoiceStatus.WAITING,
+            expires_at=timezone.now() + timedelta(minutes=10),
+        )
+
     def _transaction_info(
         self,
         *,
@@ -2670,6 +2689,7 @@ class TronScannerTests(TestCase):
             chain_type=ChainType.TRON,
             address=self.watch_address,
         )
+        self._create_differ_invoice(crypto=self.usdt, pay_amount=Decimal("1.234567"))
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
@@ -2683,14 +2703,25 @@ class TronScannerTests(TestCase):
                         value=1_234_567,
                     )
                 ],
-            )
+            ),
+            # 直收地址无所有权证明：对不上任何账单金额的转入不落库，否则登记一个
+            # 高频地址就能把它的全部流水引进来。
+            self._transaction_info(
+                tx_id="d" * 64,
+                logs=[
+                    self._trc20_transfer_log(
+                        to_address=self.watch_address,
+                        value=7_000_000,
+                    )
+                ],
+            ),
         ]
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
-        self.assertEqual(summary.events_seen, 1)
         self.assertEqual(summary.filter_addresses, 1)
-        transfer = Transfer.objects.get(hash="e" * 64)
+        transfer = Transfer.objects.get(chain=self.chain)
+        self.assertEqual(transfer.hash, "e" * 64)
         self.assertEqual(transfer.to_address, self.watch_address)
         self.assertEqual(transfer.amount, Decimal("1.234567"))
         enqueue_processing_mock.assert_called_once()
@@ -2713,6 +2744,8 @@ class TronScannerTests(TestCase):
             chain_type=ChainType.TRON,
             address=self.watch_address,
         )
+        self._create_differ_invoice(crypto=self.usdt, pay_amount=Decimal("2"))
+        self._create_differ_invoice(crypto=self.trx, pay_amount=Decimal("1"))
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456

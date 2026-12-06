@@ -1,4 +1,5 @@
 import time
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -27,12 +28,15 @@ from chains.runner import ChainLoop
 from core.models import SYSTEM_SETTINGS_CACHE_KEY
 from currencies.models import Crypto
 from currencies.models import CryptoOnChain
+from currencies.models import Fiat
 from evm.models import EvmTxTask
 from evm.scanner.logs import EvmLogScanner
 from evm.scanner.rpc import EvmScannerRpcError
 from evm.scanner.watchers import load_internal_sender_addresses_for_candidates
 from evm.scanner.watchers import load_owned_addresses_for_candidates
 from invoices.models import DifferRecipientAddress
+from invoices.models import Invoice
+from invoices.models import InvoiceStatus
 from projects.models import Customer
 from projects.models import Project
 
@@ -1300,6 +1304,66 @@ class EvmErc20ScannerTests(TestCase):
             process_mock.call_args.kwargs["internal_sender_addresses"],
             {other_slot.address},
         )
+
+    @patch("chains.service.TransferService.enqueue_processing")
+    def test_direct_address_only_ingests_transfers_settling_an_invoice(
+        self, enqueue_processing_mock
+    ):
+        # 直收地址无所有权证明：登记一个高频地址（如交易所热钱包）就能把它的全部流水
+        # 引进来。只有金额与待支付账单 pay_amount 精确相等、可能结算账单的转入才落库，
+        # 其余转入连 receipt 都不拉。
+        differ_address = Web3.to_checksum_address("0x" + "d1" * 20)
+        DifferRecipientAddress.objects.create(
+            project=self.project,
+            chain_type=ChainType.EVM,
+            address=differ_address,
+        )
+        Fiat.objects.get_or_create(code="USD")
+        Invoice.objects.create(
+            project=self.project,
+            out_no="evm-differ-gate",
+            title="EVM differ invoice",
+            currency_id="USD",
+            amount=Decimal("12.5"),
+            methods={self.token.symbol: [self.chain.code]},
+            chain=self.chain,
+            crypto=self.token,
+            pay_address=differ_address,
+            pay_amount=Decimal("12.5"),
+            status=InvoiceStatus.WAITING,
+            expires_at=timezone.now() + timedelta(minutes=10),
+        )
+        payer = Web3.to_checksum_address("0x" + "ee" * 20)
+        settling_log = self._build_transfer_log(
+            from_address=payer,
+            to_address=differ_address,
+            value=125 * 10**17,
+            log_index=1,
+        )
+        settling_log["transactionHash"] = bytes.fromhex("01" * 32)
+        unrelated_log = self._build_transfer_log(
+            from_address=payer,
+            to_address=differ_address,
+            value=3 * 10**18,
+            log_index=2,
+        )
+        unrelated_log["transactionHash"] = bytes.fromhex("02" * 32)
+        rpc = Mock()
+        rpc.get_transaction_receipt.return_value = self._build_receipt(settling_log)
+        rpc.get_block_timestamp.return_value = 1_700_000_000
+
+        EvmLogScanner._process_logs(
+            chain=self.chain,
+            logs=[settling_log, unrelated_log],
+            rpc_client=rpc,
+            token_registry={self.token_on_chain.address: self.token_on_chain},
+        )
+
+        transfer = Transfer.objects.get(chain=self.chain)
+        self.assertEqual(transfer.hash, Web3.to_hex(settling_log["transactionHash"]))
+        self.assertEqual(transfer.amount, Decimal("12.5"))
+        rpc.get_transaction_receipt.assert_called_once_with(tx_hash=transfer.hash)
+        enqueue_processing_mock.assert_called_once()
 
     @patch("chains.service.TransferService.enqueue_processing")
     def test_merchant_wallet_can_deposit_and_replay_without_duplicate(

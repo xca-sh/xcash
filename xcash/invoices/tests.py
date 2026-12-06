@@ -32,6 +32,7 @@ from chains.models import TransferStatus
 from chains.models import TransferType
 from chains.models import VaultSlot
 from chains.models import VaultSlotUsage
+from chains.registry import RecipientTransferCandidate
 from chains.vault_slots import ensure_invoice_address
 from common.error_codes import ErrorCode
 from common.exceptions import APIError
@@ -4239,6 +4240,100 @@ class DifferRecipientAddressMatchingTests(InvoiceTestMixin, TestCase):
 
         self.assertEqual(matched, set())
         self.assertEqual(len(queries), 1)
+
+
+class DifferRecipientSettleableTransferTests(InvoiceTestMixin, TestCase):
+    """直收地址上的转入只在可能结算账单时落库：判据不能比 try_match_invoice 更窄。"""
+
+    def setUp(self):
+        self.setup_base_fixtures(project_name="DifferSettleable")
+        self.address = differ_test_address(1)
+        DifferRecipientAddress.objects.create(
+            project=self.project,
+            chain_type=ChainType.EVM,
+            address=self.address,
+        )
+
+    def create_pay_invoice(self, **kwargs) -> Invoice:
+        defaults = {
+            "out_no": f"differ-settleable-{Invoice.objects.count()}",
+            "crypto": self.crypto,
+            "chain": self.chain,
+            "pay_address": self.address,
+            "pay_amount": Decimal("10.05"),
+            "status": InvoiceStatus.WAITING,
+        }
+        return self.create_test_invoice(**(defaults | kwargs))
+
+    def candidate(self, *, amount="10.05", tx_hash="0x" + "aa" * 32, occurred_at=None):
+        return RecipientTransferCandidate(
+            to_address=self.address,
+            crypto_id=self.crypto.pk,
+            amount=Decimal(amount),
+            tx_hash=tx_hash,
+            occurred_at=occurred_at or Mock(return_value=timezone.now()),
+        )
+
+    def accepted(self, *candidates) -> set[int]:
+        return DifferRecipientAddress.settleable_transfer_indexes(
+            chain=self.chain, transfers=list(candidates)
+        )
+
+    def bind_transfer(self, invoice: Invoice, *, tx_hash: str) -> None:
+        now = timezone.now()
+        invoice.transfer = Transfer.objects.create(
+            chain=self.chain,
+            block=1,
+            block_hash="0x" + "cc" * 32,
+            hash=tx_hash,
+            event_index=0,
+            crypto=self.crypto,
+            from_address=differ_test_address(99),
+            to_address=self.address,
+            value=Decimal("10050000"),
+            amount=Decimal("10.05"),
+            timestamp=int(now.timestamp()),
+            datetime=now,
+        )
+        invoice.save(update_fields=["transfer"])
+
+    def test_only_exact_amount_of_waiting_invoice_is_accepted(self):
+        # 精度不同但数值相等的金额（链上按 decimals 换算）同样命中；不解析区块时间。
+        self.create_pay_invoice()
+        exact = self.candidate(amount="10.050000")
+
+        self.assertEqual(
+            self.accepted(exact, self.candidate(amount="10.06")),
+            {0},
+        )
+        exact.occurred_at.assert_not_called()
+
+    def test_finished_or_otherwise_bound_invoices_do_not_accept(self):
+        self.create_pay_invoice(status=InvoiceStatus.COMPLETED)
+        self.bind_transfer(self.create_pay_invoice(), tx_hash="0x" + "bb" * 32)
+
+        self.assertEqual(self.accepted(self.candidate()), set())
+
+    def test_invoice_bound_to_same_tx_accepts_replay(self):
+        # 回扫已绑定账单的那笔转账，仍须进入落库路径做幂等刷新。
+        tx_hash = "0x" + "bb" * 32
+        self.bind_transfer(self.create_pay_invoice(), tx_hash=tx_hash)
+
+        self.assertEqual(self.accepted(self.candidate(tx_hash=tx_hash)), {0})
+
+    def test_expired_invoice_judged_by_block_time(self):
+        # 扫描积压后追扫：截止前付的款即使扫到时账单已过期也必须落库，截止后付的不收。
+        expires_at = timezone.now() - timedelta(days=3)
+        self.create_pay_invoice(status=InvoiceStatus.EXPIRED, expires_at=expires_at)
+        paid_in_time = self.candidate(
+            occurred_at=Mock(return_value=expires_at - timedelta(minutes=1))
+        )
+        paid_late = self.candidate(
+            tx_hash="0x" + "dd" * 32,
+            occurred_at=Mock(return_value=expires_at + timedelta(minutes=1)),
+        )
+
+        self.assertEqual(self.accepted(paid_in_time, paid_late), {0})
 
 
 class DifferRecipientAddressLimitTests(TestCase):

@@ -41,6 +41,14 @@ def match_differ_recipient_addresses(*, chain, candidates: set[str]) -> set[str]
     )
 
 
+def accept_differ_recipient_transfers(*, chain, transfers) -> set[int]:
+    """直收地址上的转入只在可能结算账单时落库，判据见 settleable_transfer_indexes。"""
+    return DifferRecipientAddress.settleable_transfer_indexes(
+        chain=chain,
+        transfers=transfers,
+    )
+
+
 def register() -> None:
     register_transfer_handler(
         TransferHandler(
@@ -56,5 +64,6 @@ def register() -> None:
         RecipientAddressSource(
             name="invoices.differ_recipient_address",
             match_addresses=match_differ_recipient_addresses,
+            accept_transfers=accept_differ_recipient_transfers,
         )
     )
