@@ -54,14 +54,17 @@ class AdminSessionTimeoutMiddleware:
 
 
 def is_text_encoding(name: str) -> bool:
-    """charset 是否为可用于 bytes ↔ str 的文本编码。
+    """charset 能否像 Django 解析请求体那样，以 errors="replace" 把 bytes 解码为 str。
 
-    rot_13、zlib_codec、bz2_codec 等是 Python 的「非文本编解码器」：codecs.lookup 能查到，
-    Django 也会把它设为 request.encoding，但 bytes.decode 时抛 LookupError。
+    codecs.lookup 能查到、却不能这样解码的有两类，Django 都会照样设为 request.encoding：
+    - rot_13、zlib_codec、bz2_codec 等「非文本编解码器」，bytes.decode 抛 LookupError；
+    - undefined（任何编解码都抛错）与 idna（只支持 strict），抛 UnicodeError。
+    直接按真实用法试解码，两类一并识别，不靠枚举编码名。不能用空串：CPython 解码空 bytes
+    时直接返回空串，根本不查编解码器。
     """
     try:
-        "".encode(name)
-    except LookupError:
+        b"x".decode(name, "replace")
+    except (LookupError, UnicodeError):
         return False
     return True
 
@@ -71,7 +74,7 @@ class RejectNonTextCharsetMiddleware:
 
     Django 构造请求时只用 codecs.lookup 校验 charset，非文本编解码器会原样成为
     request.encoding，之后 DRF 解析器、表单解析、CSRF 读 request.POST 解码请求体时抛
-    LookupError 变成 500。必须放在任何读取请求体的中间件之前。
+    LookupError / UnicodeError 变成 500。必须放在任何读取请求体的中间件之前。
     查不到的 charset 由 Django 自行忽略（回退 DEFAULT_CHARSET），无需处理。
     """
 
