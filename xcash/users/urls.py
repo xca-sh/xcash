@@ -12,7 +12,7 @@ from .views import OTPVerifyView
 app_name = "users"
 
 throttled_login_view = rate_limit(
-    key=client_ip_ratelimit_key,
+    key=client_ip_ratelimit_key("admin-login"),
     rate="100/h",
     skip_if=lambda req: req.method != "POST",
 )(LoginView.as_view())

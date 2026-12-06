@@ -50,7 +50,7 @@ def code_at(secret: str, when) -> str:
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class AdminOTPLoginTests(TestCase):
     def setUp(self):
-        reset_ratelimit(*(f"ip:{ip}" for ip in CLIENT_IPS))
+        reset_ratelimit(*(f"admin-login:ip:{ip}" for ip in CLIENT_IPS))
         self.client = Client(REMOTE_ADDR="10.9.0.1")
         self.admin_index = reverse("admin:index")
         self.changelist = reverse("admin:users_user_changelist")

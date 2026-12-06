@@ -29,7 +29,11 @@ def _epay_submit_rate(*_args):
 # 这里按 IP 维度做 60/min 软限流，超限直接 429（block=True），不阻断正常商户。
 @method_decorator(csrf_exempt, name="dispatch")
 @method_decorator(
-    rate_limit(key=client_ip_ratelimit_key, rate=_epay_submit_rate, block=True),
+    rate_limit(
+        key=client_ip_ratelimit_key("epay-submit"),
+        rate=_epay_submit_rate,
+        block=True,
+    ),
     name="dispatch",
 )
 class EpaySubmitView(View):

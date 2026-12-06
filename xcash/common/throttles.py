@@ -1,18 +1,29 @@
+from collections.abc import Callable
+
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.throttling import SimpleRateThrottle
 
 from common.utils.security import client_ip
 
 
-def client_ip_ratelimit_key(request, *_args, **_kwargs) -> str:
-    """django-smart-ratelimit 的 IP 维度限流 key，取值与 IP 白名单同源。
+def client_ip_ratelimit_key(scope: str) -> Callable[..., str]:
+    """生成 django-smart-ratelimit 的 IP 维度限流 key 函数，取值与 IP 白名单同源。
 
     不能用库自带的 key="ip"：它在对端属于受信代理时取 X-Forwarded-For 最右侧的
     非受信项。宿主 Nginx 按 README 模板只覆写 X-Real-IP、透传客户端的 XFF，容器
     Caddy 对受信对端又只追加不覆写，于是客户端伪造的 XFF 会原样成为限流身份，
     每换一个值就换一个桶。client_ip 只采信受信代理覆写的 X-Real-IP，不可伪造。
+
+    scope 必须按端点区分：该库直接以 key 作为 Redis 键，不拼视图名，也不拼窗口。
+    不同端点共用一个键时，滑动窗口脚本每次都按调用方自己的窗口清理旧记录——
+    易支付下单（60 秒窗口）的一次请求就会清掉后台登录（1 小时窗口）攒下的失败
+    记录，登录防爆破随之失效；同一出口的正常易支付流量也会挤占后台登录额度。
     """
-    return f"ip:{client_ip(request) or 'unknown'}"
+
+    def ratelimit_key(request, *_args, **_kwargs) -> str:
+        return f"{scope}:ip:{client_ip(request) or 'unknown'}"
+
+    return ratelimit_key
 
 
 class TrustedProxyIdentThrottle(SimpleRateThrottle):

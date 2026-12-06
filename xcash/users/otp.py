@@ -253,4 +253,4 @@ def otp_ratelimit_key(request, *_args, **_kwargs) -> str:
         user_id = request.user.pk
     if user_id:
         return f"admin-otp:user:{user_id}"
-    return f"admin-otp:{client_ip_ratelimit_key(request)}"
+    return client_ip_ratelimit_key("admin-otp")(request)

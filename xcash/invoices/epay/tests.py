@@ -881,8 +881,10 @@ class EpaySubmitRouteTests(TestCase):
 
         backend = get_backend()
         for ip in EpaySubmitRouteTests._RATELIMIT_IPS:
-            # key 与装饰器 client_ip_ratelimit_key 生成的 limit_key 一致：f"ip:{client_ip}"。
-            backend.reset(f"ip:{ip}")
+            # key 与 client_ip_ratelimit_key 生成的 limit_key 一致：f"{scope}:ip:{client_ip}"。
+            # 后台登录的桶也要复位：共享 IP 限流的隔离用例会先打登录。
+            for scope in ("epay-submit", "admin-login"):
+                backend.reset(f"{scope}:ip:{ip}")
 
     def setUp(self):
         EpaySubmitServiceTests.setUp(self)
@@ -1086,6 +1088,35 @@ class EpaySubmitRouteTests(TestCase):
         self.assertEqual(third.status_code, 429)
         # 限流必须在进入业务逻辑之前生效，不能空打一次 InvoiceService。
         self.assertEqual(mock_initialize.call_count, before_initialize_calls)
+
+    @override_settings(EPAY_SUBMIT_RATE_LIMIT="2/m")
+    @patch("invoices.epay.service.InvoiceService.initialize_invoice")
+    @patch("invoices.epay.service.check_saas_permission")
+    def test_submit_php_rate_limit_is_isolated_from_admin_login(
+        self,
+        mock_check,
+        mock_initialize,
+    ):
+        # 后台登录与易支付下单的 IP 限流必须是两个桶。共用一个 Redis 键时，滑动窗口
+        # 按各自窗口清理对方的记录：一次易支付请求就能清空登录 1 小时内的失败记录，
+        # 让登录防爆破失效；反过来登录尝试也会挤占易支付额度。
+        mock_initialize.side_effect = lambda invoice: invoice
+        client_ip = "203.0.113.77"
+
+        for _ in range(2):
+            login = self.client.post(
+                "/login",
+                {"username": "nobody", "password": "wrong-password"},
+                HTTP_X_REAL_IP=client_ip,
+            )
+            self.assertEqual(login.status_code, 200)
+
+        response = self.client.post(
+            "/epay/submit.php",
+            data=self._signed_params(out_trade_no="EPAY-RATELIMIT-ISOLATED"),
+            HTTP_X_REAL_IP=client_ip,
+        )
+        self.assertEqual(response.status_code, 302)
 
 
 class EpayNotifyTests(TestCase):
