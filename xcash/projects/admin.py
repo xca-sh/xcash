@@ -222,7 +222,12 @@ class DifferRecipientAddressInline(TabularInline):
 
     def get_max_num(self, request, obj=None, **kwargs):
         # 内联展示的就是项目全部直收地址（含停用），表单总数即项目地址数。
-        return get_differ_recipient_address_limit_per_project()
+        # 上限只约束新增：上限引入前登记、或调低上限后已超额的存量地址必须仍能随项目
+        # 一起保存，否则整个项目编辑页都会被「最多提交 N 个表单」拦住。
+        limit = get_differ_recipient_address_limit_per_project()
+        if obj is None:
+            return limit
+        return max(limit, DifferRecipientAddress.objects.filter(project=obj).count())
 
     def get_formset(self, request, obj=None, **kwargs):
         # 一次提交多条新增时，逐行 clean 只看得到库中已有数量，需由表单集按总数拦截，

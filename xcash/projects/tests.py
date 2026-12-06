@@ -5,13 +5,16 @@ from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.test.client import RequestFactory
+from web3 import Web3
 
 from chains.constants import ChainCode
+from chains.constants import ChainType
 from chains.models import Chain
 from chains.tests_fixtures import make_evm_chain
 from common.admin import ModelAdmin
 from currencies.models import Crypto
 from invoices.models import DifferRecipientAddress
+from projects.admin import DifferRecipientAddressInline
 from projects.admin import ProjectAdmin
 from projects.admin import ProjectForm
 from projects.models import InvoiceReceivingMode
@@ -124,6 +127,49 @@ class ProjectAdminTests(TestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn("evm_vault", form.errors)
+
+    def test_direct_address_inline_allows_saving_legacy_rows_over_limit(self):
+        # 上限只约束新增：已超额的存量地址（上限引入前登记，或之后调低了上限）不能
+        # 让整个项目编辑页都无法保存；但在超额状态下仍不能再多加一条。
+        rows = DifferRecipientAddress.objects.bulk_create(
+            [
+                DifferRecipientAddress(
+                    project=self.project,
+                    chain_type=ChainType.EVM,
+                    address=Web3.to_checksum_address(f"0x{index + 1:040x}"),
+                )
+                for index in range(11)
+            ]
+        )
+        request = self._build_project_owner_request()
+        request.user = User.objects.create_superuser(username="inline-admin")
+        formset_class = DifferRecipientAddressInline(Project, admin.site).get_formset(
+            request, obj=self.project
+        )
+        prefix = formset_class.get_default_prefix()
+
+        def bound_formset(extra_rows):
+            data = {
+                f"{prefix}-INITIAL_FORMS": str(len(rows)),
+                f"{prefix}-TOTAL_FORMS": str(len(rows) + len(extra_rows)),
+            }
+            for index, row in enumerate([*rows, *extra_rows]):
+                data |= {
+                    f"{prefix}-{index}-chain_type": row.chain_type,
+                    f"{prefix}-{index}-address": row.address,
+                    f"{prefix}-{index}-active": "on",
+                    f"{prefix}-{index}-sort_order": "0",
+                }
+                if row.pk:
+                    data[f"{prefix}-{index}-id"] = str(row.pk)
+            return formset_class(data=data, instance=self.project, prefix=prefix)
+
+        self.assertTrue(bound_formset([]).is_valid())
+        extra = DifferRecipientAddress(
+            chain_type=ChainType.EVM,
+            address=Web3.to_checksum_address(f"0x{100:040x}"),
+        )
+        self.assertFalse(bound_formset([extra]).is_valid())
 
 
 class ProjectContractReceivingTests(TestCase):
