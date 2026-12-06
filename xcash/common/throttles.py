@@ -34,6 +34,25 @@ class TrustedProxyAnonRateThrottle(TrustedProxyIdentThrottle, AnonRateThrottle):
     """
 
 
+class InvoicePublicIPThrottle(TrustedProxyIdentThrottle):
+    """Invoice 公开端点的纯 IP 总量限流，与按单号分桶的限流叠加使用。
+
+    单号级限流的桶以 sys_no + IP 为 key，攻击者每次换一个 sys_no 就是一个新桶，
+    可无上限地打 Invoice 查询并在 Redis 里制造限流键。这里只按 IP 计数，封住总量。
+
+    不复用全局匿名限流（anon）：支付页每 1.5s 轮询一次详情，单个买家约 40 次/分钟，
+    同一 CGNAT 出口后的多名买家会共用一个 IP，额度必须明显宽于 anon。
+    """
+
+    scope = "invoice_public_ip"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": self.get_ident(request),
+        }
+
+
 class BaseInvoiceThrottle(TrustedProxyIdentThrottle):
     """Invoice 公开端点的公共限流基类，按 sys_no + IP 双维度限流。"""
 

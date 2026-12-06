@@ -19,6 +19,7 @@ from common.error_codes import ErrorCode
 from common.exceptions import APIError
 from common.permission_check import check_saas_permission
 from common.permissions import RejectAll
+from common.throttles import InvoicePublicIPThrottle
 from common.throttles import InvoiceRetrieveThrottle
 from common.throttles import InvoiceSelectMethodThrottle
 from currencies.models import PriceUnavailableError
@@ -82,11 +83,12 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
     def get_throttles(self):
         # retrieve 是前端公开轮询端点，select_method 则会消耗支付槽位配额。
-        # 两者必须拆分限流桶，避免状态轮询意外耗尽切换支付方式额度。
+        # 两者必须拆分单号级限流桶，避免状态轮询意外耗尽切换支付方式额度。
+        # 单号级桶换 sys_no 即可绕过，必须叠加按 IP 计总量的桶。
         if self.action == "retrieve":
-            return [InvoiceRetrieveThrottle()]
+            return [InvoicePublicIPThrottle(), InvoiceRetrieveThrottle()]
         if self.action == "select_method":
-            return [InvoiceSelectMethodThrottle()]
+            return [InvoicePublicIPThrottle(), InvoiceSelectMethodThrottle()]
         return super().get_throttles()
 
     def retrieve(self, request, *args, **kwargs):

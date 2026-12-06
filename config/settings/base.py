@@ -424,6 +424,8 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "anon": "256/minute",
+        # 公开账单端点按 IP 的总量上限：约容纳 15 名同出口买家同时轮询支付页。
+        "invoice_public_ip": "600/minute",
         "invoice_retrieve": "120/minute",
         "invoice_select_method": "10/minute",
         "vault_slot": "60/minute",

@@ -36,6 +36,7 @@ from chains.vault_slots import ensure_invoice_address
 from common.error_codes import ErrorCode
 from common.exceptions import APIError
 from common.tests.job_helpers import queued_args
+from common.throttles import InvoicePublicIPThrottle
 from core.models import SYSTEM_SETTINGS_CACHE_KEY
 from core.models import SystemSettings
 from currencies.models import Crypto
@@ -1390,6 +1391,51 @@ class InvoicePublicRetrieveCacheTests(TestCase):
                     cache_mock.set.call_args.kwargs["timeout"],
                     INVOICE_PUBLIC_NON_WAITING_CACHE_TTL,
                 )
+
+
+class InvoicePublicThrottleTests(TestCase):
+    # 限流计数落在真实 Redis（default cache），按专用 IP 前后清理，避免跨用例串扰。
+    CLIENT_IP = "198.51.100.200"
+
+    def setUp(self):
+        self.clear_throttle_keys()
+        self.addCleanup(self.clear_throttle_keys)
+
+    def clear_throttle_keys(self):
+        cache.delete_pattern(f"throttle_*{self.CLIENT_IP}*")
+
+    def test_rotating_sys_no_cannot_escape_ip_level_limit(self):
+        # 单号级桶按 sys_no + IP 分桶；每次换一个 sys_no，仍必须在 IP 总量桶上被拦。
+        with patch.dict(
+            InvoicePublicIPThrottle.THROTTLE_RATES, {"invoice_public_ip": "2/minute"}
+        ):
+            statuses = [
+                self.client.get(
+                    f"/v1/invoice/INV000000RANDOM{index}",
+                    REMOTE_ADDR=self.CLIENT_IP,
+                ).status_code
+                for index in range(3)
+            ]
+
+        self.assertNotEqual(statuses[0], 429)
+        self.assertNotEqual(statuses[1], 429)
+        self.assertEqual(statuses[2], 429)
+
+    def test_select_method_shares_ip_level_limit(self):
+        with patch.dict(
+            InvoicePublicIPThrottle.THROTTLE_RATES, {"invoice_public_ip": "2/minute"}
+        ):
+            statuses = [
+                self.client.post(
+                    f"/v1/invoice/INV000000RANDOM{index}/select-method",
+                    data={},
+                    content_type="application/json",
+                    REMOTE_ADDR=self.CLIENT_IP,
+                ).status_code
+                for index in range(3)
+            ]
+
+        self.assertEqual(statuses[2], 429)
 
 
 class InvoiceAllowedMethodsCapabilityTests(TestCase):
