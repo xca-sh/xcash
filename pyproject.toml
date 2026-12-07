@@ -9,16 +9,16 @@ requires-python = "==3.13.*"
 dependencies = [
     "web3==8.0.0",
     "base58==2.1.1",
-    "bip-utils==2.12.2",
+    "bip-utils==2.14.1",
     "redis==8.2.0",
     "hiredis==3.5.0",
     "cryptography==51.0.1",
     "argon2-cffi==25.1.0",
     "shortuuid==1.0.13",
     # 后台登录两步验证：TOTP 计算 + 绑定页本地生成 SVG 二维码（不依赖外部二维码服务）
-    "pyotp==2.9.0",
+    "pyotp==2.12.4",
     "qrcode==8.2",
-    "httpx==0.28.1",
+    "httpx==0.29.0",
     # Django
     "django==5.2.20",
     "django-environ==0.14.0",
@@ -30,7 +30,7 @@ dependencies = [
     # 生产静态文件由 Django 直接从镜像内 STATIC_ROOT 返回，Caddy 只做反代
     "whitenoise==6.12.0",
     # PostgreSQL 任务队列
-    "procrastinate[django]==3.10.0",
+    "procrastinate[django]==3.12.0",
     # Logging
     "structlog==26.1.0",
     "gunicorn==26.2.0",
