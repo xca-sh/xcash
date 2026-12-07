@@ -298,6 +298,35 @@ class CheckSaasPermissionTest(TestCase):
         ):
             self.assertIs(get_saas_predeploy_enabled(appid="XC-predeploy-down"), False)
 
+    @patch("common.permission_check.refresh_executor")
+    def test_predeploy_granted_survives_saas_outage_after_cache_expiry(
+        self, mock_executor
+    ):
+        # 曾明确开通的商户：SaaS 长时间不可达、权限缓存已过期，仍照常放行且不阻塞同步拉取
+        with patch(
+            "common.permission_check._fetch_from_saas",
+            return_value={"frozen": False, "predeploy": True},
+        ):
+            refresh_saas_permission(appid="XC-granted")
+        cache.delete("saas:permission:XC-granted")
+
+        with patch("common.permission_check.fetch_saas_permission_now") as fetch:
+            self.assertIs(get_saas_predeploy_enabled(appid="XC-granted"), True)
+        fetch.assert_not_called()
+
+    @patch("common.permission_check.refresh_executor")
+    def test_predeploy_granted_revoked_by_explicit_false(self, mock_executor):
+        # SaaS 明确下发 predeploy=False（如门槛上调）时撤销长期记录，冷缓存回到拉不到即拒绝
+        for predeploy in (True, False):
+            with patch(
+                "common.permission_check._fetch_from_saas",
+                return_value={"frozen": False, "predeploy": predeploy},
+            ):
+                refresh_saas_permission(appid="XC-revoked")
+        cache.delete("saas:permission:XC-revoked")
+
+        self.assertIs(get_saas_predeploy_enabled(appid="XC-revoked"), False)
+
     @override_settings(IS_SAAS=False)
     def test_predeploy_self_hosted_always_enabled(self):
         cache.set(

@@ -49,6 +49,10 @@ REFRESH_AFTER = 5
 # 权限缓存条目的存活上限。远大于 REFRESH_AFTER：新鲜度由异步刷新保证，
 # 这里只防条目永久滞留，绝不能短到让刷新一慢缓存就消失、进而 fail-open 放行。
 PERMISSION_CACHE_TTL = 3600
+# 「已开通原生币收款」的长期记录存活时间。SaaS 侧 predeploy 一经开通长期有效，
+# 这里记住最近一次明确的开通结果，SaaS 长时间不可达、权限缓存过期后已开通商户照常收款；
+# 每次成功刷新都会续期，SaaS 明确下发 predeploy=False 时立即删除。
+PREDEPLOY_GRANTED_TTL = 30 * 24 * 3600
 
 _TIMEOUT = httpx.Timeout(connect=2.0, read=3.0, write=3.0, pool=5.0)
 
@@ -75,6 +79,10 @@ def refresh_executor() -> ThreadPoolExecutor:
 
 def _cache_key(appid: str) -> str:
     return f"saas:permission:{appid}"
+
+
+def _predeploy_granted_key(appid: str) -> str:
+    return f"saas:predeploy_granted:{appid}"
 
 
 def _refresh_lock_key(appid: str) -> str:
@@ -210,15 +218,20 @@ def get_saas_predeploy_enabled(*, appid: str) -> bool:
     不予垫付，挡住批量注册空账号白耗热钱包。
 
     与其他开关的 fail-open 不同，冷缓存在这里按「未开通」处理：新注册的项目首次请求
-    必然是冷缓存，若照常放行，刷号者每个新号都能先白耗一轮 gas。为不误伤已付费但
-    缓存过期的商户，冷缓存时先同步向 SaaS 拉一次（超时数秒），拉不到才拒绝。
+    必然是冷缓存，若照常放行，刷号者每个新号都能先白耗一轮 gas。判定顺序：
     - 自托管（IS_SAAS=False）或 appid 缺失：放行。
-    - 老版本 SaaS 未下发该 key：放行，避免先升级引擎时全平台原生币收款停摆。
+    - 权限缓存命中：按缓存判定；老版本 SaaS 未下发该 key 时放行，避免先升级引擎时
+      全平台原生币收款停摆。
+    - 冷缓存但有「已开通」长期记录：放行。权限缓存在 SaaS 不可达时不会续期，一小时后
+      全部过期；SaaS 侧开通又是长期有效的，靠这条记录让已开通商户不受 SaaS 故障影响。
+    - 都没有：同步向 SaaS 拉一次（超时数秒），拉不到才拒绝。
     """
     if not settings.IS_SAAS or not appid:
         return True
     perm = _read_saas_perm(appid)
     if perm is None:
+        if cache.get(_predeploy_granted_key(appid)):
+            return True
         perm = fetch_saas_permission_now(appid=appid)
         if perm is None:
             logger.warning("saas_predeploy_permission_unavailable", appid=appid)
@@ -269,6 +282,12 @@ def refresh_saas_permission(*, appid: str) -> None:
         perm = _fetch_from_saas(appid)
         perm["_fetched_at"] = time.time()
         cache.set(_cache_key(appid), perm, PERMISSION_CACHE_TTL)
+        # 只跟随 SaaS 的明确结果维护「已开通」记录：缺 key（老版本 SaaS）不动它
+        predeploy = perm.get("predeploy")
+        if predeploy is True:
+            cache.set(_predeploy_granted_key(appid), True, PREDEPLOY_GRANTED_TTL)
+        elif predeploy is False:
+            cache.delete(_predeploy_granted_key(appid))
     except httpx.HTTPError as exc:
         # SaaS 暂时不可达：保留旧缓存继续兜底，下次主调用还会提交新刷新
         logger.warning("saas_permission_refresh_failed", appid=appid, error=str(exc))
