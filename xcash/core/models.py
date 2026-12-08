@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import IntegrityError
 from django.db import models
@@ -10,6 +11,14 @@ from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 
 SYSTEM_SETTINGS_CACHE_KEY = "core:system_settings:singleton"
+
+
+# 链扫描周期默认值（秒），也是链循环读不到参数时的等待秒数。
+DEFAULT_SCAN_INTERVAL_SECONDS = 8
+# 扫描周期 × 空闲放慢倍率的上限（秒）。chain-runner 每轮推进一次 last_scanned_at，两次推进
+# 相隔「等待 + 轮询 20s + 派发 20s + 扫描 40s 预算」，最坏约 120s + 80s，仍低于
+# core.monitoring.SCAN_STALL_ALERT_AFTER_SECONDS 默认的 300s，空闲放慢不会被误报为扫描停滞。
+MAX_SCAN_WAIT_SECONDS = 120
 
 
 class SystemSettings(models.Model):
@@ -107,6 +116,28 @@ class SystemSettings(models.Model):
             "直收地址登记无需所有权证明，上限用于限制单个项目引入扫链匹配的外部地址数量。"
         ),
     )
+    # 链扫描节奏，所有链共用。每轮都扫到链头，扫描节奏只决定「多久能发现入账」这一时间
+    # 维度，与各链出块快慢无关。每轮的节点调用次数基本固定、与新块数无关，调用量只取决于
+    # 扫得多勤；而需要快速扫描的只有「有人在等付款」的时候（判据见
+    # chains.models.Chain.has_pending_scan_activity），其余时间按倍率放慢只会让充值识别
+    # 晚一些，不会漏块。
+    scan_interval_seconds = models.PositiveSmallIntegerField(
+        _("链扫描周期(秒)"),
+        default=DEFAULT_SCAN_INTERVAL_SECONDS,
+        validators=[MinValueValidator(1)],
+        help_text=_("每条链两次扫描之间的等待秒数，决定付款多快被发现；所有链共用。"),
+    )
+    idle_scan_multiplier = models.DecimalField(
+        _("空闲扫描放慢倍率"),
+        max_digits=3,
+        decimal_places=1,
+        default=Decimal("1.0"),
+        validators=[MinValueValidator(Decimal("1.0"))],
+        help_text=_(
+            "某条链没有待支付账单、也没有确认中的入账时，它的扫描周期乘以此倍率，"
+            "以减少节点调用；付款人选择该链支付时立即恢复。1 表示不放慢。"
+        ),
+    )
     quicknode_misttrack_endpoint_url = models.URLField(
         _("QuickNode MistTrack Endpoint"),
         blank=True,
@@ -155,6 +186,22 @@ class SystemSettings(models.Model):
 
     def delete(self, *args, **kwargs):
         raise RuntimeError("系统运行参数不允许删除")
+
+    def clean(self):
+        super().clean()
+        # 字段级校验失败时值可能为空，交给字段错误提示即可。
+        if self.scan_interval_seconds is None or self.idle_scan_multiplier is None:
+            return
+        idle_wait = self.scan_interval_seconds * self.idle_scan_multiplier
+        if idle_wait > MAX_SCAN_WAIT_SECONDS:
+            raise ValidationError(
+                {
+                    "idle_scan_multiplier": _(
+                        "链扫描周期 × 空闲扫描放慢倍率不能超过 %(max)d 秒，当前为 %(value)s 秒。"
+                    )
+                    % {"max": MAX_SCAN_WAIT_SECONDS, "value": idle_wait}
+                }
+            )
 
 
 class SystemWallet(models.Model):

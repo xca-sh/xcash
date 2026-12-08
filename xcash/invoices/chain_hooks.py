@@ -6,11 +6,14 @@
 
 from chains.models import TransferType
 from chains.models import VaultSlotUsage
+from chains.registry import AwaitingPaymentCheck
 from chains.registry import RecipientAddressSource
 from chains.registry import TransferHandler
+from chains.registry import register_awaiting_payment_check
 from chains.registry import register_recipient_address_source
 from chains.registry import register_transfer_handler
 from invoices.models import DifferRecipientAddress
+from invoices.models import Invoice
 from invoices.service import InvoiceService
 
 # 账单先于充值匹配：沿用重构前 try_match_invoice(...) or try_match_deposit(...) 的顺序。
@@ -49,6 +52,11 @@ def accept_differ_recipient_transfers(*, chain, transfers) -> set[int]:
     )
 
 
+def has_awaiting_invoice(chain) -> bool:
+    """本链有已选定支付方式、尚未过期的待支付账单：付款人随时可能付款。"""
+    return Invoice.has_awaiting_payment_on(chain)
+
+
 def register() -> None:
     register_transfer_handler(
         TransferHandler(
@@ -65,5 +73,11 @@ def register() -> None:
             name="invoices.differ_recipient_address",
             match_addresses=match_differ_recipient_addresses,
             accept_transfers=accept_differ_recipient_transfers,
+        )
+    )
+    register_awaiting_payment_check(
+        AwaitingPaymentCheck(
+            name="invoices.awaiting_invoice",
+            has_awaiting_payment=has_awaiting_invoice,
         )
     )

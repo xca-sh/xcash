@@ -6,6 +6,7 @@ from decimal import Decimal
 from django.core.cache import cache
 from django.core.exceptions import FieldDoesNotExist
 
+from core.models import DEFAULT_SCAN_INTERVAL_SECONDS
 from core.models import SYSTEM_SETTINGS_CACHE_KEY
 from core.models import SystemSettings
 
@@ -113,6 +114,20 @@ def get_differ_recipient_address_limit_per_project() -> int:
     if system_settings is not None:
         return int(system_settings.differ_recipient_address_limit_per_project)
     return 10
+
+
+def get_scan_interval_seconds() -> int:
+    system_settings = get_system_settings()
+    if system_settings is not None:
+        return int(system_settings.scan_interval_seconds)
+    return DEFAULT_SCAN_INTERVAL_SECONDS
+
+
+def get_idle_scan_multiplier() -> Decimal:
+    system_settings = get_system_settings()
+    if system_settings is not None:
+        return Decimal(system_settings.idle_scan_multiplier)
+    return Decimal("1.0")
 
 
 def get_quicknode_misttrack_endpoint_url() -> str:

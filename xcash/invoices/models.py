@@ -25,6 +25,7 @@ from chains.constants import BURN_ADDRESSES
 from chains.models import ChainType
 from chains.models import VaultSlot
 from chains.models import VaultSlotUsage
+from chains.wakeup import notify_chain_awaiting_payment
 from common.fields import AddressField
 from common.fields import SysNoField
 from common.utils.math import round_decimal
@@ -422,6 +423,20 @@ class Invoice(models.Model):
         return {symbol: sorted(chain_codes) for symbol, chain_codes in allowed.items()}
 
     @staticmethod
+    def has_awaiting_payment_on(chain: "Chain") -> bool:
+        """本链是否有已选定支付方式、尚未付款且未过期的待支付账单。
+
+        已绑定转账的账单处于确认阶段，由链侧「确认中的入账」判据覆盖，这里不必再算；
+        带上 transfer 为空的条件也恰好命中 invoice_waiting_unpaid_idx 部分索引。
+        """
+        return Invoice.objects.filter(
+            chain=chain,
+            status=InvoiceStatus.WAITING,
+            transfer__isnull=True,
+            expires_at__gt=timezone.now(),
+        ).exists()
+
+    @staticmethod
     def _occupying_invoices(*, crypto: "Crypto", chain: "Chain") -> models.QuerySet:
         # 占用判据与 uniq_invoice_active_payment 约束保持一致——只看 status=WAITING，
         # 不叠加 expires_at 过滤：过期账单要等状态翻成 EXPIRED 才真正释放槽位，否则约束
@@ -773,6 +788,9 @@ class Invoice(models.Model):
             updated_values["started_at"] = started_at
 
         Invoice.objects.filter(pk=self.pk).update(**updated_values)
+        # 付款人刚选定这条链，付款随时会上链：唤醒该链的扫描循环，空闲放慢中的链立即
+        # 恢复正常扫描间隔，首笔付款不必多等一个空闲周期才被识别。
+        notify_chain_awaiting_payment(chain.pk)
         self.refresh_from_db()
 
 

@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 from django.core.cache import cache
 from django.core.cache import cache as _cache
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.test import SimpleTestCase
 from django.test import TestCase
@@ -167,6 +168,34 @@ class SystemSettingsRuntimeTests(TestCase):
 
         self.assertIsNotNone(cache.ttl(SYSTEM_SETTINGS_CACHE_KEY))
         self.assertGreater(cache.ttl(SYSTEM_SETTINGS_CACHE_KEY), 0)
+
+
+class SystemSettingsScanRhythmTests(TestCase):
+    """空闲扫描间隔有上限：超过会让 last_scanned_at 推进间隔逼近扫描停滞告警阈值。"""
+
+    def build(self, *, interval: int, multiplier: str) -> SystemSettings:
+        return SystemSettings(
+            scan_interval_seconds=interval, idle_scan_multiplier=Decimal(multiplier)
+        )
+
+    def test_idle_wait_up_to_limit_with_one_decimal_is_accepted(self):
+        self.build(interval=8, multiplier="2.5").full_clean()
+        self.build(interval=8, multiplier="15.0").full_clean()
+
+    def test_idle_wait_over_limit_is_rejected_on_multiplier(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self.build(interval=8, multiplier="15.1").full_clean()
+
+        self.assertIn("idle_scan_multiplier", ctx.exception.message_dict)
+
+    def test_multiplier_below_one_or_beyond_one_decimal_is_rejected(self):
+        for multiplier in ("0.9", "1.25"):
+            with (
+                self.subTest(multiplier=multiplier),
+                self.assertRaises(ValidationError) as ctx,
+            ):
+                self.build(interval=8, multiplier=multiplier).full_clean()
+            self.assertIn("idle_scan_multiplier", ctx.exception.message_dict)
 
 
 class SystemWalletTests(TestCase):

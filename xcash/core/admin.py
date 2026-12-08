@@ -154,6 +154,18 @@ class SystemSettingsAdmin(ModelAdmin):
             },
         ),
         (
+            _("链扫描"),
+            {
+                "classes": ("tab",),
+                "fields": ("scan_interval_seconds", "idle_scan_multiplier"),
+                "description": _(
+                    "每轮扫描都直达链头，扫描周期只决定付款多快被发现，与各链出块快慢无关；"
+                    "确认到账还需等待各链的确认区块数。放慢倍率较大时，请确保各链的"
+                    "「EVM 单次日志请求最大区块数」覆盖一个空闲周期内的出块，否则每轮会拆成多次请求。"
+                ),
+            },
+        ),
+        (
             _("AML 筛查"),
             {
                 "classes": ("tab",),

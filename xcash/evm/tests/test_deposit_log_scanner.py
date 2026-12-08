@@ -156,7 +156,7 @@ class EvmLogScannerTests(TestCase):
         }[tx_hash]
         get_logs_mock.side_effect = [[native_log], [erc20_log]]
 
-        result = EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        result = EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         # 首扫锚定链头：latest=100 时仅观测最新确认块 99。
@@ -198,7 +198,7 @@ class EvmLogScannerTests(TestCase):
         get_latest_block_number_mock.return_value = 120
         get_logs_mock.return_value = []
 
-        result = EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        result = EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         # 首扫锚定链头：latest=120 时仅观测最新确认块 119。

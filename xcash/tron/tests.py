@@ -2134,11 +2134,10 @@ class TronScannerTests(TestCase):
     ):
         # 一轮扫描多块只 flush 一次扫描位点，避免追平时 N 次单行 update 压垮 DB；
         # Chain.advance_scan_cursor 是统一的写入入口，命中次数等于实际写库次数。
-        from tron.scanner import DEFAULT_TRON_SCAN_BATCH_SIZE
         from tron.scanner import TronScanner
 
         start_cursor = 200_000
-        latest_block = start_cursor + DEFAULT_TRON_SCAN_BATCH_SIZE
+        latest_block = start_cursor + 32
 
         self.chain.reset_scan_cursor(start_cursor)
         client = client_cls.return_value
@@ -2162,7 +2161,7 @@ class TronScannerTests(TestCase):
     ):
         """中途 RPC 失败时，已扫完的块必须落到游标。
 
-        单轮最多 32 块、每块要读整块交易，中途很容易遇到节点故障。若中断路径不落盘，
+        单轮可能连扫多块、每块要读整块交易，中途很容易遇到节点故障。若中断路径不落盘，
         本轮已扫的块会连带回退、下一轮从同一起点重来——节点持续偏慢时游标再也推不动，
         Tron 充值全面滞留。
         """
@@ -2225,32 +2224,31 @@ class TronScannerTests(TestCase):
 
     @patch("chains.service.TransferService.enqueue_processing")
     @patch("tron.scanner.TronHttpClient")
-    def test_scan_chain_caps_single_tick_advance_at_batch_size(
+    def test_scan_chain_scans_to_solid_head_without_block_cap(
         self,
         client_cls,
         _enqueue_processing_mock,
     ):
-        # 单 tick 内 Tron 推进的块数必须被 DEFAULT_TRON_SCAN_BATCH_SIZE 限制，
-        # 避免大幅落后时 range(start, latest+1) 无界拖垮当次 beat task。
-        from tron.scanner import DEFAULT_TRON_SCAN_BATCH_SIZE
+        # 单轮不设块数上限：扫描周期可按空闲倍率放慢，一轮的新块随之成倍增加，固定上限会
+        # 让放慢后越扫越落后；单轮工作量由轮次预算约束（见预算耗尽用例）。
         from tron.scanner import TronScanner
 
         start_cursor = 100_000
-        latest_block = start_cursor + DEFAULT_TRON_SCAN_BATCH_SIZE * 4
-        expected_end_block = start_cursor + DEFAULT_TRON_SCAN_BATCH_SIZE
+        latest_solid_block = start_cursor + 128
+        expected_end_block = latest_solid_block - TronScanner.scan_safe_lag_blocks()
 
         self.chain.reset_scan_cursor(start_cursor)
         client = client_cls.return_value
-        client.get_latest_solid_block_number.return_value = latest_block
+        client.get_latest_solid_block_number.return_value = latest_solid_block
         client.get_solid_block_id.return_value = "0" * 64
         client.get_transaction_infos_by_block.return_value = []
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
-        self.assertEqual(summary.blocks_scanned, DEFAULT_TRON_SCAN_BATCH_SIZE)
+        self.assertEqual(summary.blocks_scanned, expected_end_block - start_cursor)
         self.assertEqual(
             client.get_transaction_infos_by_block.call_count,
-            DEFAULT_TRON_SCAN_BATCH_SIZE,
+            expected_end_block - start_cursor,
         )
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, expected_end_block)

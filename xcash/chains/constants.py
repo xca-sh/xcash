@@ -48,9 +48,6 @@ class ChainSpec:
     confirm_block_count: int
     native_coin_symbol: str
     native_coin_decimals: int
-    # 该链两次扫描之间的最小间隔（秒）：chain-runner 的按链循环每轮结束后等待这么久
-    # 再开下一轮，以此为不同出块速度的链设置各自的扫描节奏。取值通常贴近出块时间。
-    scan_interval_seconds: int
     # 是否为测试网（非主网）。链固有属性，仅用于区分/展示，不参与扫描与签名逻辑。
     # 作为带默认值的尾部字段，主网无需逐条改写既有定义。
     is_testnet: bool = False
@@ -80,7 +77,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=8,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=10,
         icon=_icon("ethereum"),
     ),
     ChainCode.BSC: ChainSpec(
@@ -90,7 +86,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=6,
         native_coin_symbol="BNB",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("binance"),
     ),
     ChainCode.Polygon: ChainSpec(
@@ -100,7 +95,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=128,
         native_coin_symbol="POL",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("polygon"),
     ),
     ChainCode.ArbitrumOne: ChainSpec(
@@ -110,7 +104,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=20,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("arbitrum"),
     ),
     ChainCode.Optimism: ChainSpec(
@@ -120,7 +113,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=20,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("optimism"),
     ),
     ChainCode.Base: ChainSpec(
@@ -130,7 +122,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=20,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("base"),
     ),
     ChainCode.Avalanche: ChainSpec(
@@ -140,7 +131,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=8,
         native_coin_symbol="AVAX",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("avalanche"),
     ),
     ChainCode.Linea: ChainSpec(
@@ -150,7 +140,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=20,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("linea"),
     ),
     ChainCode.Scroll: ChainSpec(
@@ -160,7 +149,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=20,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=8,
         icon=_icon("scroll"),
     ),
     # Anvil 是本地联调链，资产没有生产价值，必须归入测试资产域。
@@ -171,7 +159,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=8,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=4,
         is_testnet=True,
     ),
     ChainCode.Sepolia: ChainSpec(
@@ -181,7 +168,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=6,
         native_coin_symbol="ETH",
         native_coin_decimals=18,
-        scan_interval_seconds=6,
         is_testnet=True,
     ),
     ChainCode.Tron: ChainSpec(
@@ -191,7 +177,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=0,
         native_coin_symbol="TRX",
         native_coin_decimals=6,
-        scan_interval_seconds=6,
         icon=_icon("tron"),
     ),
     ChainCode.Nile: ChainSpec(
@@ -201,7 +186,6 @@ CHAIN_SPECS: dict[str, ChainSpec] = {
         confirm_block_count=0,
         native_coin_symbol="TRX",
         native_coin_decimals=6,
-        scan_interval_seconds=6,
         is_testnet=True,
     ),
 }

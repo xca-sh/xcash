@@ -57,27 +57,25 @@ class EvmErc20ScanWindowTests(SimpleTestCase):
         from_block, to_block = EvmLogScanner._compute_scan_window(
             scanned_block=0,
             latest_block=2000,
-            batch_size=100,
         )
 
         self.assertEqual(from_block, 1999)
         self.assertEqual(to_block, 1999)
 
-    def test_erc20_compute_scan_window_batch_size_is_net_forward_progress(self):
+    def test_erc20_compute_scan_window_reaches_chain_head_without_forward_cap(self):
+        # 单轮不设前推块数上限：落后再多也直达链头前一块，由分段与轮次预算约束单轮工作量。
         from_block, to_block = EvmLogScanner._compute_scan_window(
             scanned_block=1000,
             latest_block=2000,
-            batch_size=100,
         )
 
         self.assertEqual(from_block, 997)
-        self.assertEqual(to_block, 1100)
+        self.assertEqual(to_block, 1999)
 
     def test_erc20_compute_scan_window_caps_to_latest_when_near_chain_head(self):
         from_block, to_block = EvmLogScanner._compute_scan_window(
             scanned_block=1990,
             latest_block=2000,
-            batch_size=100,
         )
 
         self.assertEqual(from_block, 1987)
@@ -87,17 +85,15 @@ class EvmErc20ScanWindowTests(SimpleTestCase):
         from_block, to_block = EvmLogScanner._compute_scan_window(
             scanned_block=1,
             latest_block=10,
-            batch_size=3,
         )
 
         self.assertEqual(from_block, 1)
-        self.assertEqual(to_block, 4)
+        self.assertEqual(to_block, 9)
 
     def test_erc20_compute_scan_window_returns_none_when_latest_block_is_zero(self):
         scan_window = EvmLogScanner._compute_scan_window(
             scanned_block=0,
             latest_block=0,
-            batch_size=100,
         )
 
         self.assertIsNone(scan_window)
@@ -106,7 +102,6 @@ class EvmErc20ScanWindowTests(SimpleTestCase):
         scan_window = EvmLogScanner._compute_scan_window(
             scanned_block=1000,
             latest_block=900,
-            batch_size=100,
         )
 
         self.assertIsNone(scan_window)
@@ -252,7 +247,7 @@ class EvmErc20ScannerTests(TestCase):
         get_latest_block_number_mock.return_value = 100
         get_logs_mock.return_value = []
 
-        EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 99)
@@ -286,7 +281,7 @@ class EvmErc20ScannerTests(TestCase):
             [],
         ]
 
-        result = EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        result = EvmLogScanner.scan_chain(chain=self.chain)
 
         transfer = Transfer.objects.get()
         self.chain.refresh_from_db()
@@ -586,7 +581,7 @@ class EvmErc20ScannerTests(TestCase):
         get_transaction_receipt_mock.side_effect = error
 
         with self.assertRaises(EvmScannerRpcError):
-            EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+            EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 90)
@@ -674,7 +669,7 @@ class EvmErc20ScannerTests(TestCase):
         enqueue_processing_mock.side_effect = ConnectorException()
 
         with self.assertRaises(ConnectorException):
-            EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+            EvmLogScanner.scan_chain(chain=self.chain)
 
         enqueue_processing_mock.assert_called_once()
         self.chain.refresh_from_db()
@@ -944,8 +939,8 @@ class EvmErc20ScannerTests(TestCase):
         get_transaction_receipt_mock.return_value = self._build_receipt(repeated_log)
         get_logs_mock.side_effect = [[], [repeated_log], [], [repeated_log]]
 
-        first = EvmLogScanner.scan_chain(chain=self.chain, batch_size=100)
-        second = EvmLogScanner.scan_chain(chain=self.chain, batch_size=100)
+        first = EvmLogScanner.scan_chain(chain=self.chain)
+        second = EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertIsNone(first)
@@ -990,7 +985,7 @@ class EvmErc20ScannerTests(TestCase):
             [],
         ]
 
-        EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        EvmLogScanner.scan_chain(chain=self.chain)
 
         transfer = Transfer.objects.get()
         self.assertEqual(transfer.amount, Decimal("1"))
@@ -1018,7 +1013,7 @@ class EvmErc20ScannerTests(TestCase):
             )
         ]
 
-        result = EvmLogScanner.scan_chain(chain=self.chain, batch_size=40)
+        result = EvmLogScanner.scan_chain(chain=self.chain)
 
         self.assertIsNone(result)
         create_observed_transfer_mock.assert_not_called()
@@ -1035,7 +1030,7 @@ class EvmErc20ScannerTests(TestCase):
         get_latest_block_number_mock.return_value = 100
         get_logs_mock.return_value = []
 
-        EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        EvmLogScanner.scan_chain(chain=self.chain)
 
         topic0_values = [call.kwargs["topic0"] for call in get_logs_mock.call_args_list]
         self.assertIn(
@@ -1058,7 +1053,7 @@ class EvmErc20ScannerTests(TestCase):
         get_latest_block_number_mock.return_value = 126
         get_logs_mock.return_value = []
 
-        EvmLogScanner.scan_chain(chain=self.chain, batch_size=100)
+        EvmLogScanner.scan_chain(chain=self.chain)
 
         requested = sorted(
             {
@@ -1097,7 +1092,7 @@ class EvmErc20ScannerTests(TestCase):
         get_logs_mock.side_effect = get_logs
 
         with self.assertRaises(EvmScannerRpcError):
-            EvmLogScanner.scan_chain(chain=self.chain, batch_size=100)
+            EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 116)
@@ -1125,9 +1120,7 @@ class EvmErc20ScannerTests(TestCase):
         self.chain.reset_scan_cursor(100)
 
         with self.assertRaises(ScanRoundBudgetExceeded):
-            EvmLogScanner.scan_chain(
-                chain=self.chain, batch_size=100, deadline=time.monotonic() - 1
-            )
+            EvmLogScanner.scan_chain(chain=self.chain, deadline=time.monotonic() - 1)
 
         # 窗口从 97 起（回放 4 块），只扫了首段 [97, 106]。
         self.assertEqual(
@@ -1149,7 +1142,7 @@ class EvmErc20ScannerTests(TestCase):
         self.token_on_chain.delete()
         get_latest_block_number_mock.return_value = 100
 
-        result = EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        result = EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertIsNone(result)
@@ -1171,7 +1164,7 @@ class EvmErc20ScannerTests(TestCase):
         get_latest_block_number_mock.return_value = 120
         get_logs_mock.return_value = []
 
-        EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.latest_block_number, 200)
@@ -1464,7 +1457,7 @@ class EvmErc20ScannerTests(TestCase):
     ):
         # RPC 失败后必须把错误留在游标上，方便后台与运维定位扫描停滞原因。
         with self.assertRaises(EvmScannerRpcError):
-            EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+            EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 0)
@@ -1482,7 +1475,7 @@ class EvmErc20ScannerTests(TestCase):
             ),
             self.assertRaises(EvmScannerRpcError),
         ):
-            EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+            EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_last_error, long_error)
@@ -1509,7 +1502,7 @@ class EvmErc20ScannerTests(TestCase):
             )
         ]
 
-        result = EvmLogScanner.scan_chain(chain=self.chain, batch_size=40)
+        result = EvmLogScanner.scan_chain(chain=self.chain)
 
         self.assertIsNone(result)
         create_observed_transfer_mock.assert_not_called()

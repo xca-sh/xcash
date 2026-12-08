@@ -29,6 +29,7 @@ from chains.constants import ChainCode
 from chains.constants import ChainSpec
 from chains.constants import ChainType  # noqa: F401  re-export 给下游模块过渡使用
 from chains.constants import VaultSlotContractAddresses
+from chains.registry import chain_has_awaiting_payment
 from chains.registry import get_chain_family
 from chains.registry import require_transfer_handler
 from chains.registry import require_transfer_handler_for_vault_slot_usage
@@ -111,7 +112,11 @@ class Chain(models.Model):
     evm_log_max_block_range = models.PositiveIntegerField(
         _("EVM 单次日志请求最大区块数"),
         default=10,
-        help_text=_("EVM 扫描器单次 eth_getLogs 请求允许覆盖的最大区块数。"),
+        help_text=_(
+            "EVM 扫描器单次 eth_getLogs 请求允许覆盖的最大区块数。宜不小于一个空闲扫描"
+            "周期内的出块数，否则每轮会拆成多次请求；日志密集的链调得过大会让落后追赶时的"
+            "单次响应过大。"
+        ),
     )
     rpc = models.CharField(_("RPC"), blank=True, default="")
 
@@ -215,10 +220,35 @@ class Chain(models.Model):
     def confirm_block_count(self) -> int:
         return self.spec.confirm_block_count
 
-    @property
-    def scan_interval_seconds(self) -> int:
-        """本链两次扫描之间的最小间隔（秒），由链常量决定。"""
-        return self.spec.scan_interval_seconds
+    def has_pending_scan_activity(self) -> bool:
+        """本链此刻是否有人在等扫描结果，需要按正常间隔扫描。
+
+        - 有确认中的入账：确认靠每轮扫描刷新链高推进，放慢会推迟到账。
+        - 业务登记的待付款（如未过期的待支付账单）：付款随时可能上链，付款人在支付页等待。
+        充值地址长期有效、随时可能收款，但没有人盯着页面等，不算在内；放慢只推迟识别，
+        扫描每轮都扫到链头，不会漏块。
+        """
+        if Transfer.objects.filter(
+            chain=self, status=TransferStatus.CONFIRMING
+        ).exists():
+            return True
+        return chain_has_awaiting_payment(self)
+
+    def current_scan_wait_seconds(self) -> float:
+        """本轮结束后到下一轮扫描前要等的秒数：有人在等时用扫描周期，否则乘以空闲倍率。
+
+        扫描周期与空闲倍率是全局参数（SystemSettings）：每轮都扫到链头，扫描节奏只是
+        「多久能发现入账」这一时间维度，与各链出块快慢无关。
+        """
+        from core.runtime_settings import get_idle_scan_multiplier  # noqa: PLC0415
+        from core.runtime_settings import get_scan_interval_seconds  # noqa: PLC0415
+
+        interval = get_scan_interval_seconds()
+        multiplier = get_idle_scan_multiplier()
+        # 不放慢时无需判断忙闲，省掉每轮的查询。
+        if multiplier <= 1 or self.has_pending_scan_activity():
+            return float(interval)
+        return float(interval * multiplier)
 
     def mark_scanned(self) -> None:
         """一轮扫描结束后推进 last_scanned_at。

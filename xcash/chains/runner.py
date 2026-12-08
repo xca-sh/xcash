@@ -17,9 +17,12 @@
   锁就空转，前一个实例退出后 ≤1 个 tick 接管。锁不承担资金正确性：入账按
   (chain, hash, event_index) 行锁去重；多实例交接的 ≤1 个 tick 窗口里，EVM 同一 nonce
   至多一笔上链，Tron 最坏对幂等的部署/归集多发一笔、多烧一次能量。
-- 新建交易靠 PG LISTEN/NOTIFY 唤醒（chains.wakeup），通知在锁连接上接收；唤醒只补跑
-  派发步骤。通知只是提前醒来的提示，派发永远按库里的任务状态工作，丢失的通知由下一轮
-  照常接走。
+- 两轮之间的等待取全局参数：本链有人在等付款时用扫描周期，空闲时乘以放慢倍率（见
+  Chain.current_scan_wait_seconds）。每轮重读，后台改了下一轮即生效。
+- 新建交易、付款人选定支付链都靠 PG LISTEN/NOTIFY 唤醒（chains.wakeup），通知在锁连接上
+  接收；唤醒只补跑派发步骤，并按最新忙闲重算下一轮时刻（空闲放慢中的链据此立即恢复正常
+  间隔）。通知只是提前醒来的提示，派发永远按库里的任务状态工作，丢失的通知由下一轮照常
+  接走。
 - 单步耗时由协作式预算约束（chains.scanning）；预算管不到的挂死（典型如 getaddrinfo 在
   C 层阻塞）由看门狗兜底：线程无法从外部杀掉，判定挂死后整个进程退出，交给容器
   restart 策略重启（crash-only），各链进度均已按单元提交。
@@ -50,6 +53,7 @@ from chains.scanning import ScanRoundBudgetExceeded
 from chains.scanning import step_deadline
 from chains.wakeup import CHAIN_TX_CHANNEL
 from config.worker_health import record_chain_runner_heartbeat
+from core.models import DEFAULT_SCAN_INTERVAL_SECONDS
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet
@@ -153,7 +157,8 @@ class ChainLoop:
     def __init__(self, chain: Chain):
         self.chain_pk = chain.pk
         self.chain_code = chain.code
-        self.scan_interval_seconds = chain.scan_interval_seconds
+        # 读不到链配置或扫描参数时的等待秒数。
+        self.fallback_wait_seconds = DEFAULT_SCAN_INTERVAL_SECONDS
         self.stop_event = threading.Event()
         self.wake_event = threading.Event()
         # 当前这一步开始的 monotonic 时刻，空闲时为 None；看门狗据此判定挂死。
@@ -185,14 +190,20 @@ class ChainLoop:
                 # 每轮前后做与 HTTP 请求前后相同的连接清理：按 CONN_MAX_AGE
                 # 回收、丢弃失效连接，PG 重启后下一轮自动重连。
                 close_old_connections()
-                self.run_once()
+                chain = self.run_once()
+                round_ended_at = time.monotonic()
+                next_round_at = round_ended_at + self.scan_wait_seconds(chain)
                 close_old_connections()
-                # 等到下一轮；期间每次被唤醒只补跑一次派发步骤。唤醒不提前整轮：否则
-                # 高峰期每建一笔交易都把扫描提前一次，扫描 RPC 量随下单量放大。
-                next_round_at = time.monotonic() + self.scan_interval_seconds
+                # 等到下一轮；期间每次被唤醒只补跑一次派发步骤，再按最新忙闲重算下一轮
+                # 时刻。唤醒最多把空闲放慢的等待缩回正常间隔，绝不早于正常间隔开下一轮：
+                # 否则高峰期每建一笔交易都把扫描提前一次，扫描 RPC 量随下单量放大。
                 while self.wait_for_wake(until=next_round_at):
                     close_old_connections()
-                    self.run_dispatch_only()
+                    chain = self.run_dispatch_only()
+                    next_round_at = min(
+                        next_round_at,
+                        round_ended_at + self.scan_wait_seconds(chain),
+                    )
                     close_old_connections()
         finally:
             # 线程自己的 DB 连接只能在本线程关闭。
@@ -212,11 +223,11 @@ class ChainLoop:
         self.wake_event.clear()
         return not self.stop_event.is_set()
 
-    def run_once(self) -> None:
-        """执行一整轮：扫描 → 终局轮询 → 派发。"""
+    def run_once(self) -> Chain | None:
+        """执行一整轮：扫描 → 终局轮询 → 派发；返回本轮读到的链配置。"""
         chain = self.load_active_chain()
         if chain is None:
-            return
+            return None
         family = get_chain_family(chain.type)
         self.run_scan_step(chain, family)
         for name, step, budget_seconds in (
@@ -224,18 +235,36 @@ class ChainLoop:
             ("dispatch", family.dispatch_round, TX_DISPATCH_BUDGET_SECONDS),
         ):
             if self.stop_event.is_set():
-                return
+                return chain
             self.run_step(chain, name, step, budget_seconds)
+        return chain
 
-    def run_dispatch_only(self) -> None:
-        """被新建交易唤醒时只跑派发步骤。"""
+    def run_dispatch_only(self) -> Chain | None:
+        """被唤醒时只跑派发步骤；返回读到的链配置。"""
         chain = self.load_active_chain()
         if chain is None:
-            return
+            return None
         family = get_chain_family(chain.type)
         self.run_step(
             chain, "dispatch", family.dispatch_round, TX_DISPATCH_BUDGET_SECONDS
         )
+        return chain
+
+    def scan_wait_seconds(self, chain: Chain | None) -> float:
+        """距下一轮扫描还要等的秒数（从本轮结束算起）。
+
+        读不到链配置（DB 抖动或链刚被停用）、读参数或判断忙闲失败时按默认扫描周期等待：
+        多扫一轮只多几次节点调用，错误地放慢却会推迟付款识别。
+        """
+        if chain is None:
+            return float(self.fallback_wait_seconds)
+        try:
+            return chain.current_scan_wait_seconds()
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "计算链扫描等待时长失败，按默认周期等待", chain=self.chain_code
+            )
+            return float(self.fallback_wait_seconds)
 
     def load_active_chain(self) -> Chain | None:
         """每次重读链配置，RPC 等改动在下一步即生效。

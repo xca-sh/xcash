@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 23:48+0800\n"
+"POT-Creation-Date: 2026-12-08 08:42+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -53,9 +53,9 @@ msgstr "系统钱包"
 msgid "运行参数"
 msgstr "运行参数"
 
-#: config/settings/unfold.py:149 xcash/chains/models.py:894
-#: xcash/deposits/admin.py:122 xcash/invoices/models.py:61
-#: xcash/invoices/models.py:295 xcash/invoices/models.py:795
+#: config/settings/unfold.py:149 xcash/chains/models.py:924
+#: xcash/deposits/admin.py:122 xcash/invoices/models.py:62
+#: xcash/invoices/models.py:296 xcash/invoices/models.py:813
 #: xcash/projects/admin.py:389 xcash/projects/apps.py:8
 #: xcash/projects/models.py:137 xcash/projects/models.py:345
 #: xcash/templates/admin/index.html:106 xcash/webhooks/admin.py:306
@@ -67,13 +67,13 @@ msgstr "项目"
 msgid "项目列表"
 msgstr "项目列表"
 
-#: config/settings/unfold.py:158 xcash/chains/models.py:901
+#: config/settings/unfold.py:158 xcash/chains/models.py:931
 #: xcash/deposits/models.py:12 xcash/projects/models.py:362
 msgid "客户"
 msgstr "客户"
 
 #: config/settings/unfold.py:163 xcash/core/admin.py:150
-#: xcash/invoices/models.py:81 xcash/projects/admin.py:211
+#: xcash/invoices/models.py:82 xcash/projects/admin.py:211
 #: xcash/projects/admin.py:212
 msgid "钱包直收地址"
 msgstr "钱包直收地址"
@@ -107,7 +107,7 @@ msgstr "充值合约"
 msgid "通知"
 msgstr "通知"
 
-#: config/settings/unfold.py:212 xcash/invoices/models.py:907
+#: config/settings/unfold.py:212 xcash/invoices/models.py:925
 msgid "通知事件"
 msgstr "通知事件"
 
@@ -124,7 +124,7 @@ msgid "公链"
 msgstr "公链"
 
 #: config/settings/unfold.py:237 xcash/deposits/models.py:17
-#: xcash/invoices/models.py:363
+#: xcash/invoices/models.py:364
 msgid "链上转账"
 msgstr "链上转账"
 
@@ -146,9 +146,9 @@ msgid "货币"
 msgstr "货币"
 
 #: config/settings/unfold.py:265 xcash/chains/admin.py:463
-#: xcash/chains/models.py:1522 xcash/currencies/admin.py:85
+#: xcash/chains/models.py:1552 xcash/currencies/admin.py:85
 #: xcash/currencies/models.py:64 xcash/currencies/models.py:257
-#: xcash/invoices/admin.py:353 xcash/invoices/models.py:325
+#: xcash/invoices/admin.py:353 xcash/invoices/models.py:326
 msgid "加密货币"
 msgstr "加密货币"
 
@@ -201,8 +201,8 @@ msgstr "风险结果"
 msgid "原始响应"
 msgstr "原始响应"
 
-#: xcash/aml/admin.py:98 xcash/chains/admin.py:557 xcash/chains/models.py:92
-#: xcash/chains/models.py:689 xcash/chains/models.py:1530
+#: xcash/aml/admin.py:98 xcash/chains/admin.py:557 xcash/chains/models.py:93
+#: xcash/chains/models.py:719 xcash/chains/models.py:1560
 #: xcash/currencies/admin.py:90 xcash/evm/admin.py:211 xcash/evm/admin.py:215
 #: xcash/tron/admin.py:138 xcash/tron/admin.py:142
 msgid "类型"
@@ -222,15 +222,15 @@ msgid "地址 / 哈希"
 msgstr "地址 / 哈希"
 
 #: xcash/aml/admin.py:139 xcash/chains/admin.py:334 xcash/chains/admin.py:338
-#: xcash/chains/models.py:510 xcash/chains/models.py:530
-#: xcash/chains/models.py:531 xcash/invoices/models.py:70
+#: xcash/chains/models.py:540 xcash/chains/models.py:560
+#: xcash/chains/models.py:561 xcash/invoices/models.py:71
 msgid "地址"
 msgstr "地址"
 
 #: xcash/aml/admin.py:143 xcash/aml/models.py:54 xcash/chains/admin.py:447
 #: xcash/chains/admin.py:479 xcash/chains/admin.py:561
-#: xcash/chains/admin.py:565 xcash/chains/models.py:630
-#: xcash/chains/models.py:694 xcash/deposits/admin.py:173
+#: xcash/chains/admin.py:565 xcash/chains/models.py:660
+#: xcash/chains/models.py:724 xcash/deposits/admin.py:173
 msgid "交易哈希"
 msgstr "交易哈希"
 
@@ -274,8 +274,8 @@ msgstr "查询失败"
 msgid "数据来源"
 msgstr "数据来源"
 
-#: xcash/aml/models.py:51 xcash/chains/admin.py:406 xcash/chains/models.py:1556
-#: xcash/chains/models.py:1557
+#: xcash/aml/models.py:51 xcash/chains/admin.py:406 xcash/chains/models.py:1586
+#: xcash/chains/models.py:1587
 msgid "转账"
 msgstr "转账"
 
@@ -305,23 +305,23 @@ msgstr "错误摘要"
 msgid "查询完成时间"
 msgstr "查询完成时间"
 
-#: xcash/aml/models.py:73 xcash/chains/models.py:121 xcash/chains/models.py:518
-#: xcash/chains/models.py:637 xcash/chains/models.py:703
-#: xcash/chains/models.py:927 xcash/chains/models.py:1149
-#: xcash/chains/models.py:1552 xcash/core/models.py:135
-#: xcash/core/models.py:179 xcash/deposits/admin.py:177 xcash/evm/models.py:64
-#: xcash/invoices/models.py:77 xcash/invoices/models.py:380
-#: xcash/invoices/models.py:806 xcash/invoices/models.py:909
+#: xcash/aml/models.py:73 xcash/chains/models.py:126 xcash/chains/models.py:548
+#: xcash/chains/models.py:667 xcash/chains/models.py:733
+#: xcash/chains/models.py:957 xcash/chains/models.py:1179
+#: xcash/chains/models.py:1582 xcash/core/models.py:166
+#: xcash/core/models.py:226 xcash/deposits/admin.py:177 xcash/evm/models.py:64
+#: xcash/invoices/models.py:78 xcash/invoices/models.py:381
+#: xcash/invoices/models.py:824 xcash/invoices/models.py:927
 #: xcash/projects/models.py:134 xcash/tron/models.py:96
 #: xcash/webhooks/models.py:74 xcash/webhooks/models.py:131
 msgid "创建时间"
 msgstr "创建时间"
 
-#: xcash/aml/models.py:74 xcash/chains/models.py:704
-#: xcash/chains/models.py:1097 xcash/chains/models.py:1150
-#: xcash/core/models.py:136 xcash/core/models.py:180
-#: xcash/invoices/models.py:381 xcash/invoices/models.py:807
-#: xcash/invoices/models.py:910
+#: xcash/aml/models.py:74 xcash/chains/models.py:734
+#: xcash/chains/models.py:1127 xcash/chains/models.py:1180
+#: xcash/core/models.py:167 xcash/core/models.py:227
+#: xcash/invoices/models.py:382 xcash/invoices/models.py:825
+#: xcash/invoices/models.py:928
 msgid "更新时间"
 msgstr "更新时间"
 
@@ -375,12 +375,12 @@ msgid "已将 %(count)d 条链的扫描位点追平到最新区块"
 msgstr "已将 %(count)d 条链的扫描位点追平到最新区块"
 
 #: xcash/chains/admin.py:168 xcash/chains/admin.py:467
-#: xcash/chains/models.py:143 xcash/chains/models.py:144
-#: xcash/chains/models.py:628 xcash/chains/models.py:686
-#: xcash/chains/models.py:885 xcash/chains/models.py:1061
-#: xcash/chains/models.py:1134 xcash/chains/models.py:1506
+#: xcash/chains/models.py:148 xcash/chains/models.py:149
+#: xcash/chains/models.py:658 xcash/chains/models.py:716
+#: xcash/chains/models.py:915 xcash/chains/models.py:1091
+#: xcash/chains/models.py:1164 xcash/chains/models.py:1536
 #: xcash/currencies/models.py:263 xcash/invoices/admin.py:357
-#: xcash/invoices/models.py:332
+#: xcash/invoices/models.py:333
 #: xcash/templates/admin/core/systemwallet/change_form.html:81
 msgid "链"
 msgstr "链"
@@ -391,7 +391,7 @@ msgstr "链"
 msgid "原生币"
 msgstr "原生币"
 
-#: xcash/chains/admin.py:176 xcash/chains/models.py:105
+#: xcash/chains/admin.py:176 xcash/chains/models.py:106
 msgid "最新区块"
 msgstr "最新区块"
 
@@ -453,8 +453,8 @@ msgstr "派生地址数"
 msgid "支持按地址搜索"
 msgstr "支持按地址搜索"
 
-#: xcash/chains/admin.py:342 xcash/chains/models.py:512
-#: xcash/chains/models.py:887
+#: xcash/chains/admin.py:342 xcash/chains/models.py:542
+#: xcash/chains/models.py:917
 msgid "用途"
 msgstr "用途"
 
@@ -486,7 +486,7 @@ msgstr "链上位置"
 msgid "付款 → 收款"
 msgstr "付款 → 收款"
 
-#: xcash/chains/admin.py:459 xcash/chains/models.py:1527
+#: xcash/chains/admin.py:459 xcash/chains/models.py:1557
 msgid "数量"
 msgstr "数量"
 
@@ -495,14 +495,14 @@ msgid "付款地址"
 msgstr "付款地址"
 
 #: xcash/chains/admin.py:475 xcash/chains/admin.py:648
-#: xcash/chains/admin.py:652 xcash/chains/models.py:908
-#: xcash/chains/models.py:963 xcash/chains/models.py:1059
-#: xcash/chains/models.py:1132 xcash/invoices/admin.py:98
+#: xcash/chains/admin.py:652 xcash/chains/models.py:938
+#: xcash/chains/models.py:993 xcash/chains/models.py:1089
+#: xcash/chains/models.py:1162 xcash/invoices/admin.py:98
 #: xcash/invoices/admin.py:133
 msgid "收款地址"
 msgstr "收款地址"
 
-#: xcash/chains/admin.py:483 xcash/chains/models.py:1510
+#: xcash/chains/admin.py:483 xcash/chains/models.py:1540
 msgid "区块哈希"
 msgstr "区块哈希"
 
@@ -512,10 +512,10 @@ msgid "归属"
 msgstr "归属"
 
 #: xcash/chains/admin.py:500 xcash/chains/admin.py:569
-#: xcash/chains/models.py:699 xcash/chains/models.py:1548
+#: xcash/chains/models.py:729 xcash/chains/models.py:1578
 #: xcash/core/admin.py:98 xcash/deposits/admin.py:106
 #: xcash/deposits/admin.py:117 xcash/evm/admin.py:204 xcash/evm/admin.py:221
-#: xcash/invoices/admin.py:277 xcash/invoices/models.py:370
+#: xcash/invoices/admin.py:277 xcash/invoices/models.py:371
 #: xcash/tron/admin.py:118 xcash/tron/admin.py:148 xcash/webhooks/admin.py:177
 #: xcash/webhooks/models.py:43
 msgid "状态"
@@ -526,7 +526,7 @@ msgid "支持按交易哈希或发送地址搜索"
 msgstr "支持按交易哈希或发送地址搜索"
 
 #: xcash/chains/admin.py:545 xcash/chains/admin.py:549
-#: xcash/chains/models.py:679 xcash/chains/models.py:1524
+#: xcash/chains/models.py:709 xcash/chains/models.py:1554
 #: xcash/evm/admin.py:229 xcash/evm/admin.py:233 xcash/evm/models.py:43
 #: xcash/tron/admin.py:158 xcash/tron/admin.py:162 xcash/tron/models.py:62
 msgid "发送地址"
@@ -604,295 +604,301 @@ msgid "已重新排队 %(requeued)d 个失败归集计划，跳过 %(skipped)d �
 msgstr ""
 "已重新排队 %(requeued)d 个失败归集计划，跳过 %(skipped)d 个非失败计划。"
 
-#: xcash/chains/models.py:87 xcash/currencies/models.py:32
+#: xcash/chains/models.py:88 xcash/currencies/models.py:32
 #: xcash/currencies/models.py:359
 msgid "代码"
 msgstr "代码"
 
-#: xcash/chains/models.py:96 xcash/chains/models.py:102
+#: xcash/chains/models.py:97 xcash/chains/models.py:103
 msgid "由 code 常量自动决定，不可手动修改。"
 msgstr "由 code 常量自动决定，不可手动修改。"
 
-#: xcash/chains/models.py:99
+#: xcash/chains/models.py:100
 #: xcash/templates/admin/core/systemwallet/change_form.html:93
 msgid "测试网"
 msgstr "测试网"
 
-#: xcash/chains/models.py:107 xcash/invoices/models.py:76
+#: xcash/chains/models.py:108 xcash/invoices/models.py:77
 msgid "排序序号"
 msgstr "排序序号"
 
-#: xcash/chains/models.py:108 xcash/currencies/models.py:59
-#: xcash/currencies/models.py:270 xcash/invoices/models.py:75
-#: xcash/invoices/models.py:805 xcash/projects/models.py:125
+#: xcash/chains/models.py:109 xcash/currencies/models.py:59
+#: xcash/currencies/models.py:270 xcash/invoices/models.py:76
+#: xcash/invoices/models.py:823 xcash/projects/models.py:125
 msgid "启用"
 msgstr "启用"
 
-#: xcash/chains/models.py:112
+#: xcash/chains/models.py:113
 msgid "EVM 单次日志请求最大区块数"
 msgstr "EVM 单次日志请求最大区块数"
 
-#: xcash/chains/models.py:114
-msgid "EVM 扫描器单次 eth_getLogs 请求允许覆盖的最大区块数。"
-msgstr "EVM 扫描器单次 eth_getLogs 请求允许覆盖的最大区块数。"
-
 #: xcash/chains/models.py:116
+msgid ""
+"EVM 扫描器单次 eth_getLogs 请求允许覆盖的最大区块数。宜不小于一个空闲扫描周期"
+"内的出块数，否则每轮会拆成多次请求；日志密集的链调得过大会让落后追赶时的单次"
+"响应过大。"
+msgstr ""
+"EVM 扫描器单次 eth_getLogs 请求允许覆盖的最大区块数。宜不小于一个空闲扫描周期"
+"内的出块数，否则每轮会拆成多次请求；日志密集的链调得过大会让落后追赶时的单次"
+"响应过大。"
+
+#: xcash/chains/models.py:121
 msgid "RPC"
 msgstr "RPC"
 
-#: xcash/chains/models.py:119
+#: xcash/chains/models.py:124
 msgid "Tron API Key"
 msgstr "Tron API Key"
 
-#: xcash/chains/models.py:125
+#: xcash/chains/models.py:130
 msgid "最近扫描时间"
 msgstr "最近扫描时间"
 
-#: xcash/chains/models.py:129
+#: xcash/chains/models.py:134
 msgid "扫描启用"
 msgstr "扫描启用"
 
-#: xcash/chains/models.py:132
+#: xcash/chains/models.py:137
 msgid "已扫描到的区块"
 msgstr "已扫描到的区块"
 
-#: xcash/chains/models.py:136
+#: xcash/chains/models.py:141
 msgid "最近扫描错误"
 msgstr "最近扫描错误"
 
-#: xcash/chains/models.py:139
+#: xcash/chains/models.py:144
 msgid "最近扫描错误时间"
 msgstr "最近扫描错误时间"
 
-#: xcash/chains/models.py:327
+#: xcash/chains/models.py:357
 #, python-format
 msgid "RPC 连接失败：%(err)s"
 msgstr "RPC 连接失败：%(err)s"
 
-#: xcash/chains/models.py:333
+#: xcash/chains/models.py:363
 #, python-format
 msgid "RPC chain_id 与所选链不匹配：期望 %(expected)s，实际 %(actual)s"
 msgstr "RPC chain_id 与所选链不匹配：期望 %(expected)s，实际 %(actual)s"
 
-#: xcash/chains/models.py:373
+#: xcash/chains/models.py:403
 msgid "热钱包"
 msgstr "热钱包"
 
-#: xcash/chains/models.py:385
+#: xcash/chains/models.py:415
 msgid "加密助记词"
 msgstr "加密助记词"
 
-#: xcash/chains/models.py:388 xcash/chains/models.py:389
-#: xcash/chains/models.py:508
+#: xcash/chains/models.py:418 xcash/chains/models.py:419
+#: xcash/chains/models.py:538
 msgid "钱包"
 msgstr "钱包"
 
-#: xcash/chains/models.py:511 xcash/invoices/admin.py:138
-#: xcash/invoices/models.py:64
+#: xcash/chains/models.py:541 xcash/invoices/admin.py:138
+#: xcash/invoices/models.py:65
 #: xcash/templates/admin/core/systemwallet/change_form.html:34
 msgid "链类型"
 msgstr "链类型"
 
-#: xcash/chains/models.py:514
+#: xcash/chains/models.py:544
 msgid "BIP44 账户层级"
 msgstr "BIP44 账户层级"
 
-#: xcash/chains/models.py:516
+#: xcash/chains/models.py:546
 msgid "地址索引"
 msgstr "地址索引"
 
-#: xcash/chains/models.py:590
+#: xcash/chains/models.py:620
 msgid "🏦 VaultSlot 部署"
 msgstr "🏦 VaultSlot 部署"
 
-#: xcash/chains/models.py:591
+#: xcash/chains/models.py:621
 msgid "💰 VaultSlot 归集"
 msgstr "💰 VaultSlot 归集"
 
-#: xcash/chains/models.py:597
+#: xcash/chains/models.py:627
 msgid "未归类"
 msgstr "未归类"
 
-#: xcash/chains/models.py:598
+#: xcash/chains/models.py:628
 msgid "💳 账单收款"
 msgstr "💳 账单收款"
 
-#: xcash/chains/models.py:599
+#: xcash/chains/models.py:629
 msgid "💰 充值收款"
 msgstr "💰 充值收款"
 
-#: xcash/chains/models.py:603
+#: xcash/chains/models.py:633
 msgid "待提交"
 msgstr "待提交"
 
-#: xcash/chains/models.py:604
+#: xcash/chains/models.py:634
 msgid "已提交"
 msgstr "已提交"
 
-#: xcash/chains/models.py:605 xcash/webhooks/admin.py:316
+#: xcash/chains/models.py:635 xcash/webhooks/admin.py:316
 #: xcash/webhooks/models.py:126
 msgid "成功"
 msgstr "成功"
 
-#: xcash/chains/models.py:606 xcash/webhooks/admin.py:316
+#: xcash/chains/models.py:636 xcash/webhooks/admin.py:316
 msgid "失败"
 msgstr "失败"
 
-#: xcash/chains/models.py:620 xcash/chains/models.py:725
-#: xcash/chains/models.py:1147 xcash/evm/models.py:77
+#: xcash/chains/models.py:650 xcash/chains/models.py:755
+#: xcash/chains/models.py:1177 xcash/evm/models.py:77
 msgid "链上任务"
 msgstr "链上任务"
 
-#: xcash/chains/models.py:631
+#: xcash/chains/models.py:661
 msgid "版本"
 msgstr "版本"
 
-#: xcash/chains/models.py:633 xcash/tron/models.py:74
+#: xcash/chains/models.py:663 xcash/tron/models.py:74
 msgid "过期时间(ms)"
 msgstr "过期时间(ms)"
 
-#: xcash/chains/models.py:651
+#: xcash/chains/models.py:681
 msgid "交易哈希历史"
 msgstr "交易哈希历史"
 
-#: xcash/chains/models.py:661
+#: xcash/chains/models.py:691
 msgid "TxHash.chain 必须与 TxTask.chain 保持一致。"
 msgstr "TxHash.chain 必须与 TxTask.chain 保持一致。"
 
-#: xcash/chains/models.py:874 xcash/deposits/apps.py:8
+#: xcash/chains/models.py:904 xcash/deposits/apps.py:8
 #: xcash/deposits/models.py:29 xcash/deposits/models.py:30
 msgid "充值收款"
 msgstr "充值收款"
 
-#: xcash/chains/models.py:875 xcash/invoices/apps.py:8
-#: xcash/invoices/models.py:385 xcash/invoices/models.py:386
-#: xcash/invoices/models.py:882
+#: xcash/chains/models.py:905 xcash/invoices/apps.py:8
+#: xcash/invoices/models.py:386 xcash/invoices/models.py:387
+#: xcash/invoices/models.py:900
 msgid "账单收款"
 msgstr "账单收款"
 
-#: xcash/chains/models.py:904
+#: xcash/chains/models.py:934
 msgid "账单槽位序号"
 msgstr "账单槽位序号"
 
-#: xcash/chains/models.py:909
+#: xcash/chains/models.py:939
 msgid "CREATE2 Salt"
 msgstr "CREATE2 Salt"
 
-#: xcash/chains/models.py:916
+#: xcash/chains/models.py:946
 msgid "部署交易任务"
 msgstr "部署交易任务"
 
-#: xcash/chains/models.py:919
+#: xcash/chains/models.py:949
 msgid "是否已部署"
 msgstr "是否已部署"
 
-#: xcash/chains/models.py:921
+#: xcash/chains/models.py:951
 msgid "链上观测到该 VaultSlot 合约 code。"
 msgstr "链上观测到该 VaultSlot 合约 code。"
 
-#: xcash/chains/models.py:924
+#: xcash/chains/models.py:954
 msgid "是否收到过资金"
 msgstr "是否收到过资金"
 
-#: xcash/chains/models.py:1065 xcash/chains/models.py:1138
+#: xcash/chains/models.py:1095 xcash/chains/models.py:1168
 msgid "币种"
 msgstr "币种"
 
-#: xcash/chains/models.py:1068
+#: xcash/chains/models.py:1098
 msgid "链上最小单位余额"
 msgstr "链上最小单位余额"
 
-#: xcash/chains/models.py:1074
+#: xcash/chains/models.py:1104
 #: xcash/templates/admin/core/systemwallet/change_form.html:83
 msgid "余额"
 msgstr "余额"
 
-#: xcash/chains/models.py:1080 xcash/deposits/models.py:20
-#: xcash/invoices/models.py:355
+#: xcash/chains/models.py:1110 xcash/deposits/models.py:20
+#: xcash/invoices/models.py:356
 msgid "价值(USD)"
 msgstr "价值(USD)"
 
-#: xcash/chains/models.py:1086
+#: xcash/chains/models.py:1116
 msgid "同步区块"
 msgstr "同步区块"
 
-#: xcash/chains/models.py:1090
+#: xcash/chains/models.py:1120
 msgid "同步时间"
 msgstr "同步时间"
 
-#: xcash/chains/models.py:1092
+#: xcash/chains/models.py:1122
 msgid "最近触发交易"
 msgstr "最近触发交易"
 
-#: xcash/chains/models.py:1107
+#: xcash/chains/models.py:1137
 msgid "收款地址余额"
 msgstr "收款地址余额"
 
-#: xcash/chains/models.py:1117
+#: xcash/chains/models.py:1147
 msgid "余额所属链必须与 VaultSlot.chain 一致。"
 msgstr "余额所属链必须与 VaultSlot.chain 一致。"
 
-#: xcash/chains/models.py:1140
+#: xcash/chains/models.py:1170
 msgid "计划执行时间"
 msgstr "计划执行时间"
 
-#: xcash/chains/models.py:1161
+#: xcash/chains/models.py:1191
 msgid "收款地址归集计划"
 msgstr "收款地址归集计划"
 
-#: xcash/chains/models.py:1474
+#: xcash/chains/models.py:1504
 msgid "充值收款地址"
 msgstr "充值收款地址"
 
-#: xcash/chains/models.py:1481 xcash/invoices/models.py:343
+#: xcash/chains/models.py:1511 xcash/invoices/models.py:344
 msgid "账单收款地址"
 msgstr "账单收款地址"
 
-#: xcash/chains/models.py:1486
+#: xcash/chains/models.py:1516
 msgid "确认中"
 msgstr "确认中"
 
-#: xcash/chains/models.py:1487
+#: xcash/chains/models.py:1517
 msgid "已确认"
 msgstr "已确认"
 
-#: xcash/chains/models.py:1491
+#: xcash/chains/models.py:1521
 msgid "完全"
 msgstr "完全"
 
-#: xcash/chains/models.py:1492
+#: xcash/chains/models.py:1522
 msgid "快速"
 msgstr "快速"
 
-#: xcash/chains/models.py:1508
+#: xcash/chains/models.py:1538
 msgid "区块高度"
 msgstr "区块高度"
 
-#: xcash/chains/models.py:1513 xcash/common/fields.py:24
+#: xcash/chains/models.py:1543 xcash/common/fields.py:24
 msgid "哈希"
 msgstr "哈希"
 
-#: xcash/chains/models.py:1515
+#: xcash/chains/models.py:1545
 msgid "交易内事件序号"
 msgstr "交易内事件序号"
 
-#: xcash/chains/models.py:1518
+#: xcash/chains/models.py:1548
 msgid "同一笔链上交易内第几条入账事件；旧数据或手工记录可为空。"
 msgstr "同一笔链上交易内第几条入账事件；旧数据或手工记录可为空。"
 
-#: xcash/chains/models.py:1525
+#: xcash/chains/models.py:1555
 msgid "目的地址"
 msgstr "目的地址"
 
-#: xcash/chains/models.py:1526
+#: xcash/chains/models.py:1556
 msgid "数值"
 msgstr "数值"
 
-#: xcash/chains/models.py:1538
+#: xcash/chains/models.py:1568
 msgid "确认模式"
 msgstr "确认模式"
 
-#: xcash/chains/models.py:1540
+#: xcash/chains/models.py:1570
 msgid ""
 "当前仅 Invoice 业务根据 fast_confirm_threshold 动态设置 QUICK/FULL；Deposit "
 "始终使用默认 FULL，走完整区块确认流程。"
@@ -900,15 +906,15 @@ msgstr ""
 "当前仅 Invoice 业务根据 fast_confirm_threshold 动态设置 QUICK/FULL；Deposit "
 "始终使用默认 FULL，走完整区块确认流程。"
 
-#: xcash/chains/models.py:1543
+#: xcash/chains/models.py:1573
 msgid "时间戳"
 msgstr "时间戳"
 
-#: xcash/chains/models.py:1544
+#: xcash/chains/models.py:1574
 msgid "日期"
 msgstr "日期"
 
-#: xcash/chains/models.py:1551
+#: xcash/chains/models.py:1581
 msgid "处理时间"
 msgstr "处理时间"
 
@@ -1092,32 +1098,46 @@ msgstr ""
 "归集延迟用于把同一槽位的多次到账聚合成一笔交易；最小归集价值避免为尘埃余额支"
 "付 gas。"
 
-#: xcash/core/admin.py:157 xcash/projects/admin.py:374
+#: xcash/core/admin.py:157
+msgid "链扫描"
+msgstr "链扫描"
+
+#: xcash/core/admin.py:162
+msgid ""
+"每轮扫描都直达链头，扫描周期只决定付款多快被发现，与各链出块快慢无关；确认到"
+"账还需等待各链的确认区块数。放慢倍率较大时，请确保各链的「EVM 单次日志请求最"
+"大区块数」覆盖一个空闲周期内的出块，否则每轮会拆成多次请求。"
+msgstr ""
+"每轮扫描都直达链头，扫描周期只决定付款多快被发现，与各链出块快慢无关；确认到"
+"账还需等待各链的确认区块数。放慢倍率较大时，请确保各链的「EVM 单次日志请求最"
+"大区块数」覆盖一个空闲周期内的出块，否则每轮会拆成多次请求。"
+
+#: xcash/core/admin.py:169 xcash/projects/admin.py:374
 msgid "AML 筛查"
 msgstr "AML 筛查"
 
-#: xcash/core/admin.py:162
+#: xcash/core/admin.py:174
 msgid "AML 开关与查询阈值已改为按项目配置，请在项目详情页设置。"
 msgstr "AML 开关与查询阈值已改为按项目配置，请在项目详情页设置。"
 
-#: xcash/core/admin.py:167
+#: xcash/core/admin.py:179
 msgid "审计"
 msgstr "审计"
 
-#: xcash/core/admin.py:327
+#: xcash/core/admin.py:339
 msgid "RPC 未配置"
 msgstr "RPC 未配置"
 
-#: xcash/core/admin.py:331
+#: xcash/core/admin.py:343
 msgid "暂不支持查询"
 msgstr "暂不支持查询"
 
-#: xcash/core/admin.py:336
+#: xcash/core/admin.py:348
 #, python-format
 msgid "查询失败：%(err)s"
 msgstr "查询失败：%(err)s"
 
-#: xcash/core/admin.py:353
+#: xcash/core/admin.py:365
 #, python-format
 msgid "地址派生失败：%(err)s"
 msgstr "地址派生失败：%(err)s"
@@ -1432,7 +1452,7 @@ msgstr "Webhook 成功率"
 msgid "近 7 日投递 %(total)s 次，失败 %(failed)s 次"
 msgstr "近 7 日投递 %(total)s 次，失败 %(failed)s 次"
 
-#: xcash/core/dashboard.py:706 xcash/invoices/models.py:44
+#: xcash/core/dashboard.py:706 xcash/invoices/models.py:45
 msgid "待支付"
 msgstr "待支付"
 
@@ -1457,47 +1477,47 @@ msgstr "需要人工检查或重投"
 msgid "%(count)s 笔"
 msgstr "%(count)s 笔"
 
-#: xcash/core/models.py:23 xcash/core/models.py:167
+#: xcash/core/models.py:32 xcash/core/models.py:214
 msgid "单例键"
 msgstr "单例键"
 
-#: xcash/core/models.py:29
+#: xcash/core/models.py:38
 msgid "后台会话超时(分钟)"
 msgstr "后台会话超时(分钟)"
 
-#: xcash/core/models.py:32
+#: xcash/core/models.py:41
 msgid "管理员登录后台后，超过该时间无操作需重新登录。"
 msgstr "管理员登录后台后，超过该时间无操作需重新登录。"
 
-#: xcash/core/models.py:35
+#: xcash/core/models.py:44
 msgid "Webhook 最大重试次数"
 msgstr "Webhook 最大重试次数"
 
-#: xcash/core/models.py:38
+#: xcash/core/models.py:47
 msgid "单个 Webhook 事件最多自动重试的次数。"
 msgstr "单个 Webhook 事件最多自动重试的次数。"
 
-#: xcash/core/models.py:41
+#: xcash/core/models.py:50
 msgid "Webhook 最大退避秒数"
 msgstr "Webhook 最大退避秒数"
 
-#: xcash/core/models.py:44
+#: xcash/core/models.py:53
 msgid "Webhook 自动重试的指数退避上限秒数。"
 msgstr "Webhook 自动重试的指数退避上限秒数。"
 
-#: xcash/core/models.py:47
+#: xcash/core/models.py:56
 msgid "Webhook 堆积超时(分钟)"
 msgstr "Webhook 堆积超时(分钟)"
 
-#: xcash/core/models.py:50
+#: xcash/core/models.py:59
 msgid "待投递 Webhook 事件超过该时间仍未送达时，进入异常巡检。"
 msgstr "待投递 Webhook 事件超过该时间仍未送达时，进入异常巡检。"
 
-#: xcash/core/models.py:56
+#: xcash/core/models.py:65
 msgid "EVM VaultSlot 归集延迟(分钟)"
 msgstr "EVM VaultSlot 归集延迟(分钟)"
 
-#: xcash/core/models.py:60
+#: xcash/core/models.py:69
 msgid ""
 "EVM 到账确认后等待该时间再聚合归集，期间同槽位同币种不重复创建归集计划。EVM "
 "默认 60 分钟，兼顾到账归集时效和同槽位批量归集。"
@@ -1505,11 +1525,11 @@ msgstr ""
 "EVM 到账确认后等待该时间再聚合归集，期间同槽位同币种不重复创建归集计划。EVM "
 "默认 60 分钟，兼顾到账归集时效和同槽位批量归集。"
 
-#: xcash/core/models.py:65
+#: xcash/core/models.py:74
 msgid "Tron VaultSlot 归集延迟(分钟)"
 msgstr "Tron VaultSlot 归集延迟(分钟)"
 
-#: xcash/core/models.py:69
+#: xcash/core/models.py:78
 msgid ""
 "Tron 到账确认后等待该时间再聚合归集，期间同槽位同币种不重复创建归集计划。"
 "Tron 归集成本高，默认长延迟批量摊薄。"
@@ -1517,11 +1537,11 @@ msgstr ""
 "Tron 到账确认后等待该时间再聚合归集，期间同槽位同币种不重复创建归集计划。"
 "Tron 归集成本高，默认长延迟批量摊薄。"
 
-#: xcash/core/models.py:74
+#: xcash/core/models.py:83
 msgid "行情价格最长可用时长(秒)"
 msgstr "行情价格最长可用时长(秒)"
 
-#: xcash/core/models.py:77
+#: xcash/core/models.py:86
 msgid ""
 "价格距上次成功刷新超过该时长即视为失效，该币暂时退出按法币计价的支付，避免行"
 "情源中断期间继续按过期汇率收款。0 表示不校验（行情源长期不可用时应急用）。"
@@ -1529,11 +1549,11 @@ msgstr ""
 "价格距上次成功刷新超过该时长即视为失效，该币暂时退出按法币计价的支付，避免行"
 "情源中断期间继续按过期汇率收款。0 表示不校验（行情源长期不可用时应急用）。"
 
-#: xcash/core/models.py:82
+#: xcash/core/models.py:91
 msgid "VaultSlot 最小归集价值(USD)"
 msgstr "VaultSlot 最小归集价值(USD)"
 
-#: xcash/core/models.py:88
+#: xcash/core/models.py:97
 msgid ""
 "归集计划到期执行时，槽位该币种余额价值低于该阈值则放弃本次归集（粉尘归集 gas "
 "必亏；后续入账使总额达标后会再次调度）。0 表示不限制。"
@@ -1541,11 +1561,11 @@ msgstr ""
 "归集计划到期执行时，槽位该币种余额价值低于该阈值则放弃本次归集（粉尘归集 gas "
 "必亏；后续入账使总额达标后会再次调度）。0 表示不限制。"
 
-#: xcash/core/models.py:93
+#: xcash/core/models.py:102
 msgid "账单 VaultSlot 单项目单链上限"
 msgstr "账单 VaultSlot 单项目单链上限"
 
-#: xcash/core/models.py:97
+#: xcash/core/models.py:106
 msgid ""
 "单个项目在单条链上最多可创建的账单收款 VaultSlot 数量。达到上限后仍可复用已有"
 "可用槽位，但不再创建新槽位。"
@@ -1553,11 +1573,11 @@ msgstr ""
 "单个项目在单条链上最多可创建的账单收款 VaultSlot 数量。达到上限后仍可复用已有"
 "可用槽位，但不再创建新槽位。"
 
-#: xcash/core/models.py:102
+#: xcash/core/models.py:111
 msgid "钱包直收地址单项目上限"
 msgstr "钱包直收地址单项目上限"
 
-#: xcash/core/models.py:106
+#: xcash/core/models.py:115
 msgid ""
 "单个项目最多可添加的钱包直收地址数量（含已停用地址）。直收地址登记无需所有权"
 "证明，上限用于限制单个项目引入扫链匹配的外部地址数量。"
@@ -1565,11 +1585,31 @@ msgstr ""
 "单个项目最多可添加的钱包直收地址数量（含已停用地址）。直收地址登记无需所有权"
 "证明，上限用于限制单个项目引入扫链匹配的外部地址数量。"
 
-#: xcash/core/models.py:111
+#: xcash/core/models.py:125
+msgid "链扫描周期(秒)"
+msgstr "链扫描周期(秒)"
+
+#: xcash/core/models.py:128
+msgid "每条链两次扫描之间的等待秒数，决定付款多快被发现；所有链共用。"
+msgstr "每条链两次扫描之间的等待秒数，决定付款多快被发现；所有链共用。"
+
+#: xcash/core/models.py:131
+msgid "空闲扫描放慢倍率"
+msgstr "空闲扫描放慢倍率"
+
+#: xcash/core/models.py:137
+msgid ""
+"某条链没有待支付账单、也没有确认中的入账时，它的扫描周期乘以此倍率，以减少节"
+"点调用；付款人选择该链支付时立即恢复。1 表示不放慢。"
+msgstr ""
+"某条链没有待支付账单、也没有确认中的入账时，它的扫描周期乘以此倍率，以减少节"
+"点调用；付款人选择该链支付时立即恢复。1 表示不放慢。"
+
+#: xcash/core/models.py:142
 msgid "QuickNode MistTrack Endpoint"
 msgstr "QuickNode MistTrack Endpoint"
 
-#: xcash/core/models.py:115
+#: xcash/core/models.py:146
 msgid ""
 "开通了 MistTrack Address Risk Scores add-on 的 QuickNode endpoint URL；留空则"
 "不做 AML 查询。"
@@ -1577,23 +1617,29 @@ msgstr ""
 "开通了 MistTrack Address Risk Scores add-on 的 QuickNode endpoint URL；留空则"
 "不做 AML 查询。"
 
-#: xcash/core/models.py:125
+#: xcash/core/models.py:156
 msgid "创建人"
 msgstr "创建人"
 
-#: xcash/core/models.py:133
+#: xcash/core/models.py:164
 msgid "更新人"
 msgstr "更新人"
 
-#: xcash/core/models.py:139 xcash/core/models.py:143
+#: xcash/core/models.py:170 xcash/core/models.py:174
 msgid "系统运行参数"
 msgstr "系统运行参数"
 
-#: xcash/core/models.py:176 xcash/core/models.py:183 xcash/core/models.py:187
+#: xcash/core/models.py:200
+#, python-format
+msgid "链扫描周期 × 空闲扫描放慢倍率不能超过 %(max)d 秒，当前为 %(value)s 秒。"
+msgstr ""
+"链扫描周期 × 空闲扫描放慢倍率不能超过 %(max)d 秒，当前为 %(value)s 秒。"
+
+#: xcash/core/models.py:223 xcash/core/models.py:230 xcash/core/models.py:234
 msgid "系统热钱包"
 msgstr "系统热钱包"
 
-#: xcash/core/models.py:177
+#: xcash/core/models.py:224
 msgid "用于平台基础设施交易，例如统一部署 VaultSlot 合约。"
 msgstr "用于平台基础设施交易，例如统一部署 VaultSlot 合约。"
 
@@ -1829,7 +1875,7 @@ msgid "上次尝试时间"
 msgstr "上次尝试时间"
 
 #: xcash/invoices/admin.py:32 xcash/invoices/admin.py:33
-#: xcash/invoices/models.py:913
+#: xcash/invoices/models.py:931
 msgid "EPay 订单"
 msgstr "EPay 订单"
 
@@ -1857,7 +1903,7 @@ msgstr "支持按系统单号、商户单号、链上交易哈希或收款地址
 msgid "订单"
 msgstr "订单"
 
-#: xcash/invoices/admin.py:216 xcash/invoices/models.py:311
+#: xcash/invoices/admin.py:216 xcash/invoices/models.py:312
 msgid "金额"
 msgstr "金额"
 
@@ -1878,7 +1924,7 @@ msgstr "单号"
 msgid "商户单号 %(out_no)s"
 msgstr "商户单号 %(out_no)s"
 
-#: xcash/invoices/admin.py:308 xcash/invoices/models.py:377
+#: xcash/invoices/admin.py:308 xcash/invoices/models.py:378
 msgid "协议"
 msgstr "协议"
 
@@ -1902,47 +1948,47 @@ msgstr "收款页链接"
 msgid "可选收款方式"
 msgstr "可选收款方式"
 
-#: xcash/invoices/models.py:45
+#: xcash/invoices/models.py:46
 msgid "已完成"
 msgstr "已完成"
 
-#: xcash/invoices/models.py:46
+#: xcash/invoices/models.py:47
 msgid "已超时"
 msgstr "已超时"
 
-#: xcash/invoices/models.py:50
+#: xcash/invoices/models.py:51
 msgid "Xcash 原生"
 msgstr "Xcash 原生"
 
-#: xcash/invoices/models.py:51
+#: xcash/invoices/models.py:52
 msgid "EPay V1"
 msgstr "EPay V1"
 
-#: xcash/invoices/models.py:73
+#: xcash/invoices/models.py:74
 msgid "该地址已被添加为钱包直收地址，不能重复添加"
 msgstr "该地址已被添加为钱包直收地址，不能重复添加"
 
-#: xcash/invoices/models.py:108
+#: xcash/invoices/models.py:109
 msgid "该地址仍有未完结的账单，请先停用，待账单完结后再删除"
 msgstr "该地址仍有未完结的账单，请先停用，待账单完结后再删除"
 
-#: xcash/invoices/models.py:133
+#: xcash/invoices/models.py:134
 msgid "EVM 钱包直收地址必须是 checksum 地址"
 msgstr "EVM 钱包直收地址必须是 checksum 地址"
 
-#: xcash/invoices/models.py:138
+#: xcash/invoices/models.py:139
 msgid "Tron 钱包直收地址必须是 Base58 地址"
 msgstr "Tron 钱包直收地址必须是 Base58 地址"
 
-#: xcash/invoices/models.py:142
+#: xcash/invoices/models.py:143
 msgid "钱包直收地址不能是销毁地址"
 msgstr "钱包直收地址不能是销毁地址"
 
-#: xcash/invoices/models.py:146
+#: xcash/invoices/models.py:147
 msgid "钱包直收地址已被收款归集地址占用"
 msgstr "钱包直收地址已被收款归集地址占用"
 
-#: xcash/invoices/models.py:167
+#: xcash/invoices/models.py:168
 #, python-format
 msgid ""
 "每个项目最多添加 %(limit)s 个钱包直收地址（含已停用地址），请先删除不再使用的"
@@ -1951,103 +1997,103 @@ msgstr ""
 "每个项目最多添加 %(limit)s 个钱包直收地址（含已停用地址），请先删除不再使用的"
 "地址"
 
-#: xcash/invoices/models.py:185
+#: xcash/invoices/models.py:186
 msgid "钱包直收地址创建后不可修改，如需更换请新增地址后删除旧地址"
 msgstr "钱包直收地址创建后不可修改，如需更换请新增地址后删除旧地址"
 
-#: xcash/invoices/models.py:300
+#: xcash/invoices/models.py:301
 msgid "商户单号"
 msgstr "商户单号"
 
-#: xcash/invoices/models.py:303
+#: xcash/invoices/models.py:304
 msgid "标题"
 msgstr "标题"
 
-#: xcash/invoices/models.py:308
+#: xcash/invoices/models.py:309
 msgid "计价货币"
 msgstr "计价货币"
 
-#: xcash/invoices/models.py:317
+#: xcash/invoices/models.py:318
 msgid "支持的账单收款方式"
 msgstr "支持的账单收款方式"
 
-#: xcash/invoices/models.py:335 xcash/invoices/models.py:340
+#: xcash/invoices/models.py:336 xcash/invoices/models.py:341
 msgid "账单收款加密货币数量"
 msgstr "账单收款加密货币数量"
 
-#: xcash/invoices/models.py:348
+#: xcash/invoices/models.py:349
 msgid "账单收款开始时间"
 msgstr "账单收款开始时间"
 
-#: xcash/invoices/models.py:349
+#: xcash/invoices/models.py:350
 msgid "账单收款截止时间"
 msgstr "账单收款截止时间"
 
-#: xcash/invoices/models.py:350 xcash/invoices/models.py:896
+#: xcash/invoices/models.py:351 xcash/invoices/models.py:914
 msgid "异步通知地址"
 msgstr "异步通知地址"
 
-#: xcash/invoices/models.py:352
+#: xcash/invoices/models.py:353
 msgid "账单收款成功后同步跳转地址"
 msgstr "账单收款成功后同步跳转地址"
 
-#: xcash/invoices/models.py:797 xcash/invoices/models.py:890
+#: xcash/invoices/models.py:815 xcash/invoices/models.py:908
 msgid "EPay 商户 ID"
 msgstr "EPay 商户 ID"
 
-#: xcash/invoices/models.py:799
+#: xcash/invoices/models.py:817
 msgid "EPay 密钥"
 msgstr "EPay 密钥"
 
-#: xcash/invoices/models.py:802
+#: xcash/invoices/models.py:820
 msgid "EPay 协议签名密钥。建议使用强随机字符串，不要与项目 HMAC 密钥重用。"
 msgstr "EPay 协议签名密钥。建议使用强随机字符串，不要与项目 HMAC 密钥重用。"
 
-#: xcash/invoices/models.py:810 xcash/invoices/models.py:888
+#: xcash/invoices/models.py:828 xcash/invoices/models.py:906
 msgid "EPay 商户"
 msgstr "EPay 商户"
 
-#: xcash/invoices/models.py:891
+#: xcash/invoices/models.py:909
 msgid "EPay 平台订单号"
 msgstr "EPay 平台订单号"
 
-#: xcash/invoices/models.py:892
+#: xcash/invoices/models.py:910
 msgid "商户订单号"
 msgstr "商户订单号"
 
-#: xcash/invoices/models.py:893
+#: xcash/invoices/models.py:911
 msgid "账单收款类型"
 msgstr "账单收款类型"
 
-#: xcash/invoices/models.py:894
+#: xcash/invoices/models.py:912
 msgid "商品名称"
 msgstr "商品名称"
 
-#: xcash/invoices/models.py:895
+#: xcash/invoices/models.py:913
 msgid "订单金额"
 msgstr "订单金额"
 
-#: xcash/invoices/models.py:897
+#: xcash/invoices/models.py:915
 msgid "同步跳转地址"
 msgstr "同步跳转地址"
 
-#: xcash/invoices/models.py:898
+#: xcash/invoices/models.py:916
 msgid "业务扩展参数"
 msgstr "业务扩展参数"
 
-#: xcash/invoices/models.py:899
+#: xcash/invoices/models.py:917
 msgid "签名类型"
 msgstr "签名类型"
 
-#: xcash/invoices/models.py:900
+#: xcash/invoices/models.py:918
 msgid "原始请求"
 msgstr "原始请求"
 
-#: xcash/invoices/models.py:939
+#: xcash/invoices/models.py:957
 msgid "账单项目必须与 EPay 商户项目一致。"
 msgstr "账单项目必须与 EPay 商户项目一致。"
 
-#: xcash/invoices/models.py:942
+#: xcash/invoices/models.py:960
 msgid "EPay 商户 ID 必须与所属商户一致。"
 msgstr "EPay 商户 ID 必须与所属商户一致。"
 

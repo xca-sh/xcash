@@ -6,12 +6,14 @@ deposits）。这些上层模块在各自 AppConfig.ready() 里把实现登记�
 面向本模块定义的契约调用，依赖方向因此始终是「上层 → chains」（由 import-linter
 的分层契约锁定，见 pyproject.toml 的 [tool.importlinter]）。
 
-三类扩展点：
+四类扩展点：
 - 链族 ChainFamily：链适配器、VaultSlot 后端，以及链循环每轮的扫描、终局轮询与派发三步。
   新增链族 = 新建 app 并登记，不改 chains。
 - 入账业务处理器 TransferHandler：把一笔外部入账匹配为某类业务，确认后推进该业务。
 - 收款地址来源 RecipientAddressSource：VaultSlot 之外、扫描器也必须识别的业务收款地址，
   以及这些地址上哪些入账值得落库（由登记方按业务判定）。
+- 待付款判定 AwaitingPaymentCheck：某条链上是否有付款人正在等待付款被识别（如未过期的
+  待支付账单）。链循环据此决定按正常间隔扫描还是空闲放慢，见 Chain.current_scan_wait_seconds。
 
 登记只发生在进程启动的 ready() 阶段，之后只读，因此不需要加锁。
 """
@@ -139,9 +141,22 @@ class RecipientAddressSource:
     accept_transfers: Callable[..., set[int]]
 
 
+@dataclass(frozen=True, kw_only=True)
+class AwaitingPaymentCheck:
+    """业务向链循环声明「这条链上有人在等付款」。
+
+    - has_awaiting_payment：(chain) -> bool。只要返回 True，该链就按正常扫描间隔运行；
+      全部登记方都返回 False 时链循环才按空闲倍率放慢。判定要轻（每轮一次 EXISTS 查询）。
+    """
+
+    name: str
+    has_awaiting_payment: Callable[[Chain], bool]
+
+
 _chain_families: dict[str, ChainFamily] = {}
 _transfer_handlers: dict[str, TransferHandler] = {}
 _recipient_address_sources: dict[str, RecipientAddressSource] = {}
+_awaiting_payment_checks: dict[str, AwaitingPaymentCheck] = {}
 
 
 def register_entry(registry: dict, key: str, entry: Any, *, kind: str) -> None:
@@ -223,3 +238,14 @@ def accept_recipient_transfers(
     for source in _recipient_address_sources.values():
         accepted |= source.accept_transfers(chain=chain, transfers=transfers)
     return accepted
+
+
+def register_awaiting_payment_check(check: AwaitingPaymentCheck) -> None:
+    register_entry(_awaiting_payment_checks, check.name, check, kind="待付款判定")
+
+
+def chain_has_awaiting_payment(chain: Chain) -> bool:
+    """任一登记方认为本链有人在等付款即返回 True。"""
+    return any(
+        check.has_awaiting_payment(chain) for check in _awaiting_payment_checks.values()
+    )

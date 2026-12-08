@@ -27,21 +27,20 @@ class EvmNativeDepositScanWindowTests(SimpleTestCase):
         from_block, to_block = EvmLogScanner._compute_scan_window(
             scanned_block=0,
             latest_block=2000,
-            batch_size=100,
         )
 
         self.assertEqual(from_block, 1999)
         self.assertEqual(to_block, 1999)
 
-    def test_native_compute_scan_window_batch_size_is_net_forward_progress(self):
+    def test_native_compute_scan_window_reaches_chain_head_without_forward_cap(self):
+        # 单轮不设前推块数上限：落后再多也直达链头前一块，由分段与轮次预算约束单轮工作量。
         from_block, to_block = EvmLogScanner._compute_scan_window(
             scanned_block=1000,
             latest_block=2000,
-            batch_size=100,
         )
 
         self.assertEqual(from_block, 997)
-        self.assertEqual(to_block, 1100)
+        self.assertEqual(to_block, 1999)
 
 
 @override_settings(DEBUG=False)
@@ -398,7 +397,7 @@ class EvmLogScannerTests(TestCase):
         get_logs_mock.return_value = []
         load_token_registry_mock.return_value = {}
 
-        result = EvmLogScanner.scan_chain(chain=self.chain, batch_size=32)
+        result = EvmLogScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertIsNone(result)

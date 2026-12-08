@@ -33,6 +33,7 @@ from chains.models import TransferType
 from chains.models import VaultSlot
 from chains.models import VaultSlotUsage
 from chains.registry import RecipientTransferCandidate
+from chains.registry import chain_has_awaiting_payment
 from chains.vault_slots import ensure_invoice_address
 from common.error_codes import ErrorCode
 from common.exceptions import APIError
@@ -233,6 +234,39 @@ class InvoicePaymentSelectionTests(TestCase):
             **kwargs,
         )
         return address
+
+    def test_select_method_wakes_scan_loop_of_selected_chain(self):
+        # 付款人选定支付链后付款随时上链：唤醒该链扫描循环，空闲放慢中的链立即恢复正常周期。
+        invoice = self.create_invoice(out_no="wake-on-select")
+
+        with patch("invoices.models.notify_chain_awaiting_payment") as notify:
+            invoice.select_method(self.crypto, self.chain_b)
+
+        notify.assert_called_once_with(self.chain_b.pk)
+
+    def test_awaiting_payment_counts_selected_unpaid_unexpired_invoices_only(self):
+        invoice = self.create_invoice(out_no="awaiting-payment")
+        # 尚未选择支付方式：账单还不属于任何链。
+        self.assertFalse(chain_has_awaiting_payment(self.chain_a))
+
+        invoice.select_method(self.crypto, self.chain_a)
+        # 经 chains.registry 登记的判定生效，且只影响所选的链。
+        self.assertTrue(chain_has_awaiting_payment(self.chain_a))
+        self.assertFalse(chain_has_awaiting_payment(self.chain_b))
+
+        # 已绑定转账进入确认阶段，由链侧「确认中的入账」判据接管。
+        transfer = self.create_transfer(
+            chain=self.chain_a,
+            pay_amount=invoice.pay_amount,
+            pay_address=invoice.pay_address,
+        )
+        Invoice.objects.filter(pk=invoice.pk).update(transfer=transfer)
+        self.assertFalse(Invoice.has_awaiting_payment_on(self.chain_a))
+
+        Invoice.objects.filter(pk=invoice.pk).update(
+            transfer=None, expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertFalse(Invoice.has_awaiting_payment_on(self.chain_a))
 
     def test_select_method_replaces_current_payment(self):
         # 账单切换支付方式后，只保留当前支付指引，旧指引不再参与自动匹配。

@@ -3,6 +3,7 @@
 import threading
 import time
 from datetime import timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock
 from unittest.mock import patch
@@ -13,9 +14,11 @@ from django.db import transaction
 from django.test import TestCase
 from django.test import TransactionTestCase
 from django.utils import timezone
+from web3 import Web3
 
 from chains.constants import ChainCode
 from chains.models import Chain
+from chains.models import Transfer
 from chains.runner import CHAIN_STEP_HARD_LIMIT_SECONDS
 from chains.runner import ChainLocks
 from chains.runner import ChainLoop
@@ -27,6 +30,9 @@ from chains.scanning import TX_POLL_BUDGET_SECONDS
 from chains.tests_fixtures import make_evm_chain
 from chains.tests_fixtures import make_tron_chain
 from chains.wakeup import notify_chain_tx_pending
+from core.models import DEFAULT_SCAN_INTERVAL_SECONDS
+from core.models import SystemSettings
+from currencies.models import Crypto
 
 
 class FakeLocks:
@@ -387,6 +393,79 @@ class ChainLoopRoundTests(TestCase):
         self.assertEqual(self.last_scanned_at(), self.stale)
 
 
+class ChainScanWaitTests(TestCase):
+    """两轮之间等多久：本链有人在等付款时按扫描周期，空闲时乘以放慢倍率。"""
+
+    def setUp(self):
+        self.chain = make_evm_chain(code=ChainCode.Ethereum)
+        SystemSettings.objects.create(
+            scan_interval_seconds=8, idle_scan_multiplier=Decimal("2.5")
+        )
+
+    def create_transfer(self, *, chain: Chain) -> Transfer:
+        crypto = Crypto.objects.create(
+            name="Scan Wait Token", symbol="SWT", coingecko_id="scan-wait-token"
+        )
+        return Transfer.objects.create(
+            chain=chain,
+            block=100,
+            block_hash="0x" + "11" * 32,
+            hash="0x" + "22" * 32,
+            crypto=crypto,
+            from_address=Web3.to_checksum_address("0x" + "cd" * 20),
+            to_address=Web3.to_checksum_address("0x" + "ef" * 20),
+            value=Decimal("1000000"),
+            amount=Decimal("1"),
+            timestamp=1_700_000_000,
+            datetime=timezone.now(),
+        )
+
+    def test_idle_chain_waits_interval_times_multiplier(self):
+        with patch("chains.models.chain_has_awaiting_payment", return_value=False):
+            self.assertEqual(self.chain.current_scan_wait_seconds(), 20.0)
+
+    def test_awaiting_payment_keeps_normal_interval(self):
+        with patch(
+            "chains.models.chain_has_awaiting_payment", return_value=True
+        ) as awaiting:
+            self.assertEqual(self.chain.current_scan_wait_seconds(), 8.0)
+
+        awaiting.assert_called_once_with(self.chain)
+
+    def test_confirming_transfer_keeps_normal_interval(self):
+        # 确认靠每轮扫描刷新链高推进，入账确认中时放慢会直接推迟到账。
+        self.create_transfer(chain=self.chain)
+        other_chain = make_evm_chain(code=ChainCode.BSC)
+
+        with patch("chains.models.chain_has_awaiting_payment", return_value=False):
+            self.assertEqual(self.chain.current_scan_wait_seconds(), 8.0)
+            # 别的链上的确认中入账不影响这条链放慢。
+            self.assertEqual(other_chain.current_scan_wait_seconds(), 20.0)
+
+    def test_multiplier_one_never_checks_activity(self):
+        SystemSettings.objects.update(scan_interval_seconds=5, idle_scan_multiplier=1)
+
+        with patch.object(Chain, "has_pending_scan_activity") as activity:
+            self.assertEqual(self.chain.current_scan_wait_seconds(), 5.0)
+
+        activity.assert_not_called()
+
+    def test_loop_falls_back_to_default_period_when_wait_is_unreadable(self):
+        # 多扫一轮只多几次节点调用，错误地放慢却会推迟付款识别。
+        loop = ChainLoop(self.chain)
+
+        self.assertEqual(
+            loop.scan_wait_seconds(None), float(DEFAULT_SCAN_INTERVAL_SECONDS)
+        )
+        with patch.object(
+            Chain, "current_scan_wait_seconds", side_effect=DatabaseError("db down")
+        ):
+            self.assertEqual(
+                loop.scan_wait_seconds(self.chain),
+                float(DEFAULT_SCAN_INTERVAL_SECONDS),
+            )
+
+
 class ChainLoopWakeTests(TestCase):
     def setUp(self):
         self.loop = ChainLoop(make_evm_chain(code=ChainCode.Ethereum))
@@ -429,7 +508,7 @@ class ChainLoopThreadTests(TestCase):
     def test_wake_runs_dispatch_only_without_advancing_the_round(self):
         chain = make_evm_chain(code=ChainCode.Ethereum)
         loop = ChainLoop(chain)
-        loop.scan_interval_seconds = 60
+        loop.fallback_wait_seconds = 60
         rounds = threading.Event()
         dispatched = threading.Event()
 
@@ -450,6 +529,39 @@ class ChainLoopThreadTests(TestCase):
         # 唤醒只补跑派发，扫描仍按 scan_interval 节奏，不会被提前。
         run_once.assert_called_once_with()
         run_dispatch_only.assert_called_once_with()
+
+    def test_wake_cuts_idle_wait_back_to_normal_interval(self):
+        # 付款人选定支付链时唤醒：空闲放慢中的链按最新忙闲重算，立即回到正常扫描周期，
+        # 首笔付款不必多等一个空闲周期。
+        chain = make_evm_chain(code=ChainCode.Ethereum)
+        loop = ChainLoop(chain)
+        first_round = threading.Event()
+        second_round = threading.Event()
+        rounds = []
+
+        def run_once():
+            rounds.append(time.monotonic())
+            (second_round if len(rounds) > 1 else first_round).set()
+            return chain
+
+        # 第一轮结束时空闲（等 60s）；被唤醒后本链已有人在等付款，正常周期取 0s。
+        waits = iter([60.0, 0.0])
+        with (
+            patch.object(ChainLoop, "run_once", side_effect=run_once),
+            patch.object(ChainLoop, "run_dispatch_only", return_value=chain),
+            patch.object(
+                ChainLoop, "scan_wait_seconds", side_effect=lambda _: next(waits, 60.0)
+            ),
+        ):
+            loop.start()
+            self.assertTrue(first_round.wait(timeout=5))
+            loop.wake()
+            self.assertTrue(second_round.wait(timeout=5))
+            loop.stop()
+            loop.thread.join(timeout=5)
+
+        self.assertFalse(loop.is_alive())
+        self.assertLess(rounds[1] - rounds[0], 5)
 
 
 class ChainRunnerWakeTests(TestCase):

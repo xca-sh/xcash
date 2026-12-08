@@ -13,7 +13,6 @@ from currencies.models import CryptoOnChain
 from evm.hexutil import checksum_address
 from evm.hexutil import hex_lower
 from evm.hexutil import topic_to_address
-from evm.scanner.constants import DEFAULT_LOG_SCAN_BATCH_SIZE
 from evm.scanner.constants import ERC20_TRANSFER_TOPIC0
 from evm.scanner.constants import XCASH_NATIVE_RECEIVED_TOPIC0
 from evm.scanner.observed_transfers import EvmObservedTransferProcessor
@@ -29,8 +28,8 @@ logger = structlog.get_logger()
 # - 负载均衡下 latest 与 getLogs 落到不同节点：geth ≤1.15.0 及其分叉对超出本节点
 #   链头的 toBlock 静默返回部分结果，落后节点那几块的日志会被当作空块越过；
 # - 链重组把原分叉没有的入账交易带进已扫过的高度。
-# 扫描按 evm_log_max_block_range（默认 10 块）一段调用 getLogs，取 4 时各链每轮的
-# 分段数与取 2 相同、不增加 RPC 调用；若快链（BSC / Arbitrum）观察到漏账再调大。
+# 回放块与新块同段请求，只要 evm_log_max_block_range 覆盖「一轮新块数 + 4」就不增加 RPC
+# 调用；若快链（BSC / Arbitrum）观察到漏账再调大。
 LOG_SCAN_REPLAY_BLOCKS = 4
 
 XCASH_NATIVE_RECEIVED_TOPIC0_HEX = hex_lower(XCASH_NATIVE_RECEIVED_TOPIC0)
@@ -45,11 +44,10 @@ class EvmLogScanner:
         cls,
         *,
         chain: Chain,
-        batch_size: int = DEFAULT_LOG_SCAN_BATCH_SIZE,
         rpc_client: EvmScannerRpcClient | None = None,
         deadline: float | None = None,
     ):
-        """根据本链扫描位点推进一次正向日志扫描，成功后推进位点。
+        """根据本链扫描位点推进一次正向日志扫描，逐段推进位点直到链头或预算耗尽。
 
         deadline 是本轮截止时刻（monotonic），只在 chunk 之间检查，见 chains.scanning。
         """
@@ -80,7 +78,6 @@ class EvmLogScanner:
             scan_window = cls._compute_scan_window(
                 scanned_block=chain.scan_cursor_block,
                 latest_block=latest_block,
-                batch_size=batch_size,
             )
             if scan_window is None:
                 # 无新块可扫也是成功的一轮：只清空扫描错误，不推进位点。
@@ -88,11 +85,14 @@ class EvmLogScanner:
                 return
             from_block, to_block = scan_window
 
-            # 按 chunk 推进，每扫完一段立即提交游标。整窗口最多 batch_size 块、会被
-            # 拆成多次 eth_getLogs，单轮总耗时可能超过轮次预算或撞上进程重启；若等整
-            # 窗口扫完才提交游标，中断就会把已经扫完的区块一并回退，下一轮从同一起点
-            # 重来——节点稍慢即原地踏步、永远追不上链头。分段提交后中断只损失当前这
-            # 一段，已完成的进度不丢。
+            # 按 chunk 推进，每扫完一段立即提交游标。窗口直达链头，落后时会被拆成多次
+            # eth_getLogs，单轮总耗时由轮次预算约束，也可能撞上进程重启；若等整窗口
+            # 扫完才提交游标，中断就会把已经扫完的区块一并回退，下一轮从同一起点重来
+            # ——节点稍慢即原地踏步、永远追不上链头。分段提交后中断只损失当前这一段，
+            # 已完成的进度不丢。
+            # 单轮不再另设前推块数上限：每段大小由 evm_log_max_block_range 限定（兼顾
+            # 节点区间限制与单次响应体积），总量由轮次预算限定。放慢扫描间隔后一轮的新块
+            # 会成倍增加，固定块数上限会让快链越扫越落后。
             chunk_size = max(1, chain.evm_log_max_block_range)
             chunk_from = from_block
             while chunk_from <= to_block:
@@ -272,12 +272,11 @@ class EvmLogScanner:
         *,
         scanned_block: int,
         latest_block: int,
-        batch_size: int,
     ) -> tuple[int, int] | None:
-        """根据扫描位点和批次大小算出本轮扫描区间；永远只扫到最新块前一块。
+        """根据扫描位点算出本轮扫描区间：回放最近几块后直达最新块前一块。
 
         尚未锚定的位点（scanned_block<=0）只把扫描起点锚定到当前链头，绝不从
-        创世块全量回扫历史日志：首轮仅观测最新确认块，之后再按批次正向推进。
+        创世块全量回扫历史日志：首轮仅观测最新确认块，之后再逐轮正向推进。
         """
         target_block = latest_block - 1
         if target_block <= 0:
@@ -287,8 +286,7 @@ class EvmLogScanner:
         if scanned_block <= 0:
             return target_block, target_block
 
-        forward_batch_size = max(1, batch_size)
-        to_block = min(target_block, scanned_block + forward_batch_size)
+        to_block = target_block
         from_block = max(1, scanned_block + 1 - LOG_SCAN_REPLAY_BLOCKS)
         if from_block > to_block:
             return None

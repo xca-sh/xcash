@@ -30,12 +30,6 @@ from currencies.models import CryptoOnChain
 
 logger = structlog.get_logger()
 
-# 单轮扫描最多向前推进的块数；walletsolidity 返回的是 BFT 不可逆块，故无需 replay。
-# Tron 3 秒一块、扫描周期 6 秒 ≈ 每轮净新增 ~2 块，32 块留够冗余且能消化短暂积压；
-# TRC20 走整块 receipt 拉取（每块 1 次，与代币数无关），命中事件的块再补 1 次 blockID，
-# batch=32 时单轮最坏约 65 次 RPC，符合 TronGrid 限速。
-DEFAULT_TRON_SCAN_BATCH_SIZE = 32
-
 # TRC20 与原生扫描均走 walletsolidity 数据面，与固化头同源，已无 /v1 事件索引器
 # 滞后问题。保留少量 lag 是防 TronGrid 负载均衡下不同节点固化头的微小偏差：
 # getnowblock 命中的节点可能领先 gettransactioninfobyblocknum 命中的节点，
@@ -122,13 +116,12 @@ class TronScanner:
                     latest_block=latest_block,
                 )
                 start_block = chain.scan_cursor_block + 1
-                # 单轮最多推进 DEFAULT_TRON_SCAN_BATCH_SIZE 块，避免大幅落后时 range 无界，
-                # 让单轮耗时失控、迟迟不刷新 last_scanned_at。
-                end_block = min(
-                    latest_block,
-                    start_block + DEFAULT_TRON_SCAN_BATCH_SIZE - 1,
-                )
-                for block_number in range(start_block, end_block + 1):
+                # 逐块扫到固化链头，不另设单轮块数上限：扫描周期按时间配置且可空闲放慢，
+                # 一轮的新块数随之变化，固定上限会让放慢后越扫越落后。单轮耗时由轮次预算
+                # 约束；walletsolidity 返回的是 BFT 不可逆块，故无需 replay。TRC20 走整块
+                # receipt 拉取（每块 1 次，与代币数无关），命中事件的块再补 1 次 blockID，
+                # 调用逐块串行发出，速率与积压多少无关。
+                for block_number in range(start_block, latest_block + 1):
                     if block_number > start_block:
                         # 每轮至少扫完一块再看预算，保证节点再慢游标也在前进。
                         check_scan_round_deadline(deadline)
