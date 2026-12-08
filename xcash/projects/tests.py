@@ -107,8 +107,22 @@ class ProjectAdminTests(TestCase):
         self.assertEqual(form.cleaned_data["evm_vault"], contract_address)
 
     def test_project_form_rejects_changing_existing_vault(self):
+        from chains.constants import ChainCode
+        from chains.models import Chain
+        from chains.models import VaultSlot
+        from chains.models import VaultSlotUsage
+
         self.project.evm_vault = "0x52908400098527886E0F7030069857D2E4169EE7"
         self.project.save(update_fields=["evm_vault"])
+        chain = Chain.objects.filter(code=ChainCode.Ethereum).first() or self.chain
+        VaultSlot.objects.create(
+            chain=chain,
+            project=self.project,
+            usage=VaultSlotUsage.INVOICE,
+            invoice_index=1,
+            address="0x0000000000000000000000000000000000001234",
+            salt=b"s" * 32,
+        )
         form = ProjectForm(
             data={
                 "name": self.project.name,
@@ -127,6 +141,31 @@ class ProjectAdminTests(TestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn("evm_vault", form.errors)
+
+    def test_project_form_allows_changing_vault_before_any_slot_exists(self):
+        self.project.contract_receiving_enabled = True
+        self.project.evm_vault = "0x52908400098527886E0F7030069857D2E4169EE7"
+        self.project.save(update_fields=["contract_receiving_enabled", "evm_vault"])
+        new_vault = "0x8617E340B3D01FA5F11F306F4090FD50E238070D"
+        form = ProjectForm(
+            data={
+                "name": self.project.name,
+                "ip_white_list": self.project.ip_white_list,
+                "webhook": self.project.webhook,
+                "fast_confirm_threshold": self.project.fast_confirm_threshold,
+                "aml_screening_threshold_usd": self.project.aml_screening_threshold_usd,
+                "hmac_key": self.project.hmac_key,
+                "active": self.project.active,
+                "contract_receiving_enabled": True,
+                "evm_invoice_receiving_mode": self.project.evm_invoice_receiving_mode,
+                "tron_invoice_receiving_mode": self.project.tron_invoice_receiving_mode,
+                "evm_vault": new_vault,
+            },
+            instance=self.project,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["evm_vault"], new_vault)
 
     def test_direct_address_inline_allows_saving_legacy_rows_over_limit(self):
         # 上限只约束新增：已超额的存量地址（上限引入前登记，或之后调低了上限）不能
@@ -291,9 +330,10 @@ class ProjectReadinessTests(TestCase):
             evm_vault="0x0000000000000000000000000000000000009901",
         )
 
-        _, errors = project.is_ready
+        ready, errors = project.is_ready
 
-        self.assertNotIn("钱包未配置", [str(error) for error in errors])
+        self.assertTrue(ready)
+        self.assertEqual(errors, [])
 
     def test_is_ready_does_not_report_missing_receiving_address_when_differ_exists(
         self,
@@ -305,6 +345,7 @@ class ProjectReadinessTests(TestCase):
             address="0x0000000000000000000000000000000000009901",
         )
 
-        _, errors = project.is_ready
+        ready, errors = project.is_ready
 
-        self.assertNotIn("钱包未配置", [str(error) for error in errors])
+        self.assertTrue(ready)
+        self.assertEqual(errors, [])

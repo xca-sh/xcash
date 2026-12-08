@@ -56,6 +56,7 @@ class AmlTestMixin:
         self.chain = make_evm_chain(code=ChainCode.Ethereum)
         self.project = Project.objects.create(
             name="AML Project",
+            webhook="https://merchant.example.com/webhook",
             aml_screening_enabled=True,
             aml_screening_threshold_usd=Decimal("100"),
         )

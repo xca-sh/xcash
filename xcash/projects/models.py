@@ -150,10 +150,17 @@ class Project(models.Model):
             )
             errors = {}
             if old_values:
-                for field in ("evm_vault", "tron_vault"):
+                for chain_type, field in (
+                    (ChainType.EVM, "evm_vault"),
+                    (ChainType.TRON, "tron_vault"),
+                ):
                     old_vault = old_values[field]
-                    if old_vault and getattr(self, field) != old_vault:
-                        errors[field] = _("收款归集地址一旦设置不可修改。")
+                    if (
+                        old_vault
+                        and getattr(self, field) != old_vault
+                        and self.has_vault_slots(chain_type)
+                    ):
+                        errors[field] = _("已有收款合约使用该归集地址，不可修改。")
             if errors:
                 raise ValidationError(errors)
         return super().save(*args, **kwargs)
@@ -279,6 +286,21 @@ class Project(models.Model):
     def vault_address_for_chain_type(self, chain_type: ChainType | str) -> str | None:
         return getattr(self, self.vault_field_for_chain_type(chain_type))
 
+    def has_vault_slots(self, chain_type: ChainType | str) -> bool:
+        """该链类型下是否已生成过收款合约槽位（账单或充值）。
+
+        归集地址一经派生出合约地址，链上地址即永久绑定该归集目标；在此之前
+        没有任何合约依赖旧地址，允许商户修改，避免初次配置时因误填直接锁死。
+        """
+        if self.pk is None:
+            return False
+        from chains.models import VaultSlot
+
+        return VaultSlot.objects.filter(
+            project_id=self.pk,
+            chain__type=chain_type,
+        ).exists()
+
     @staticmethod
     def invoice_receiving_mode_field_for_chain_type(
         chain_type: ChainType | str,
@@ -330,8 +352,6 @@ class Project(models.Model):
             errors.append(_("Tron 归集地址未配置"))  # noqa
         if not self.ip_white_list:
             errors.append(_("IP 白名单未配置"))  # noqa
-        if not self.webhook:
-            errors.append(_("通知地址未配置"))  # noqa
 
         return (not errors), errors
 

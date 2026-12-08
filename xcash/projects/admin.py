@@ -12,6 +12,7 @@ from unfold.decorators import display
 from unfold.widgets import UnfoldAdminTextInputWidget
 from unfold.widgets import UnfoldAdminURLInputWidget
 
+from chains.models import ChainType
 from common import admin_display as fmt
 from common.admin import ModelAdmin
 from common.admin import ReadOnlyModelAdmin
@@ -113,10 +114,11 @@ class ProjectForm(forms.ModelForm):
                 .values_list("evm_vault", flat=True)
                 .first()
             )
-        if old_address:
-            if old_address != address:
-                raise forms.ValidationError(_("EVM 收款归集地址一旦设置不可修改。"))
-            return old_address
+        if old_address and old_address != address:
+            if self.instance.has_vault_slots(ChainType.EVM):
+                raise forms.ValidationError(
+                    _("已有收款合约使用该 EVM 归集地址，不可修改。")
+                )
 
         return address
 
@@ -132,10 +134,11 @@ class ProjectForm(forms.ModelForm):
                 .values_list("tron_vault", flat=True)
                 .first()
             )
-        if old_address:
-            if old_address != address:
-                raise forms.ValidationError(_("Tron 收款归集地址一旦设置不可修改。"))
-            return old_address
+        if old_address and old_address != address:
+            if self.instance.has_vault_slots(ChainType.TRON):
+                raise forms.ValidationError(
+                    _("已有收款合约使用该 Tron 归集地址，不可修改。")
+                )
 
         return address
 
@@ -287,9 +290,9 @@ class ProjectAdmin(ModelAdmin):
                 "appid",
                 "display_ready_detail",
             )
-            if obj.evm_vault:
+            if obj.evm_vault and obj.has_vault_slots(ChainType.EVM):
                 readonly_fields += ("evm_vault",)
-            if obj.tron_vault:
+            if obj.tron_vault and obj.has_vault_slots(ChainType.TRON):
                 readonly_fields += ("tron_vault",)
             return readonly_fields
         # 新建项目

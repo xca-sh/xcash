@@ -6,7 +6,6 @@ from django.test import SimpleTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from saas_api.serializers.invoices import SaasInvoiceDetailSerializer
-from saas_api.viewsets.invoices import SaasInvoiceViewSet
 
 from chains.constants import ChainCode
 from chains.models import Transfer
@@ -22,11 +21,60 @@ from projects.models import Project
 AUTH = "Bearer test-saas-token"
 
 
-class SaasInvoiceCreateDeprecatedTests(SimpleTestCase):
-    """内部 API 不再承担 Invoice 创建职责。"""
+@pytest.mark.django_db
+class TestSaasInvoiceCreate:
+    """SaaS 商户中心一键创建收款账单的行为测试。"""
 
-    def test_saas_invoice_api_disables_post(self):
-        self.assertNotIn("post", SaasInvoiceViewSet.http_method_names)
+    def test_creates_invoice_without_webhook_and_returns_pay_url(self, client):
+        from currencies.models import CryptoOnChain
+        from invoices.models import DifferRecipientAddress
+
+        Fiat.objects.get_or_create(code="USD")
+        chain = make_evm_chain(code=ChainCode.Ethereum)
+        crypto = Crypto.objects.create(
+            name="Tether Create",
+            symbol="USDT",
+            prices={"USD": "1"},
+            coingecko_id="tether-saas-create",
+        )
+        CryptoOnChain.objects.create(
+            chain=chain,
+            crypto=crypto,
+            address="0x00000000000000000000000000000000000000AA",
+            decimals=6,
+        )
+        project = Project.objects.create(name="saas-create-ready")
+        DifferRecipientAddress.objects.create(
+            project=project,
+            chain_type="evm",
+            address="0x52908400098527886E0F7030069857D2E4169EE7",
+        )
+
+        resp = client.post(
+            f"/saas/v1/projects/{project.appid}/invoices",
+            data={"amount": "1.00", "currency": "USD", "title": "测试收款"},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=AUTH,
+        )
+
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["out_no"].startswith("DASH-")
+        assert body["title"] == "测试收款"
+        assert body["pay_url"].endswith(f"/pay/{body['sys_no']}")
+
+    def test_rejects_when_project_not_ready(self, client):
+        Fiat.objects.get_or_create(code="USD")
+        project = Project.objects.create(name="saas-create-not-ready")
+
+        resp = client.post(
+            f"/saas/v1/projects/{project.appid}/invoices",
+            data={"amount": "1.00"},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=AUTH,
+        )
+
+        assert resp.status_code == 400
 
 
 class SaasInvoiceDetailSerializerTests(SimpleTestCase):

@@ -15,13 +15,6 @@ from invoices.models import EpayMerchant
 from projects.models import Project
 
 
-def contract_receiving_disabled_response() -> Response:
-    return Response(
-        {"vault": "未开启智能合约收款，不能设置收款归集地址。"},
-        status=drf_status.HTTP_400_BAD_REQUEST,
-    )
-
-
 class ProjectViewSet(ModelViewSet):
     authentication_classes = [SaasTokenAuthentication]
     permission_classes = [IsAuthenticated]
@@ -60,17 +53,14 @@ class ProjectViewSet(ModelViewSet):
 
     @action(detail=True, methods=["post"])
     def vault(self, request, appid=None):
-        """商户首次设置指定链类型的收款归集地址（Vault），一经设置不可修改。
+        """设置或修改指定链类型的收款归集地址（Vault）。
 
         POST /projects/{appid}/vault  body: {"chain_type": "evm|tron", "vault": "..."}
-        - 未开启智能合约收款 → 400，归集地址只能在开启后设置；
-        - 已设置 → 409，明确告知不可修改；
-        - 未设置 → 写入后返回项目详情。
+        - 尚未开启智能合约收款时自动开启，免去前端额外切换“完整模式”的前置步骤；
+        - 该链类型下尚未生成任何收款合约（VaultSlot）前允许修改；
+        - 一旦已有收款合约使用该归集地址 → 409，永久锁定不可修改。
         """
         project = self.get_object()
-        # 无锁快路径：简洁模式（未开启智能合约收款）不允许设置归集地址。
-        if not project.contract_receiving_enabled:
-            return contract_receiving_disabled_response()
         serializer = ProjectVaultSetSerializer(
             data=request.data,
             context={"project": project},
@@ -78,28 +68,40 @@ class ProjectViewSet(ModelViewSet):
         serializer.is_valid(raise_exception=True)
         chain_type = serializer.validated_data["chain_type"]
         vault_field = Project.vault_field_for_chain_type(chain_type)
-        # 先做无锁短路：已设置直接拒绝，避免常见的"重复点击"进入事务。
-        if getattr(project, vault_field):
-            return Response(
-                {"vault": "收款归集地址一旦设置不可修改。"},
-                status=drf_status.HTTP_409_CONFLICT,
-            )
         new_vault = serializer.validated_data["vault"]
 
-        # 加行锁后复查再写：vault 不可变且关乎资金去向，必须杜绝并发下两个请求都通过空值检查。
+        # 无锁快路径：已产生合约且地址变化时直接拒绝，避免进入事务。
+        current_vault = getattr(project, vault_field)
+        if (
+            current_vault
+            and current_vault != new_vault
+            and project.has_vault_slots(chain_type)
+        ):
+            return Response(
+                {"vault": "已有收款合约使用该归集地址，不可修改。"},
+                status=drf_status.HTTP_409_CONFLICT,
+            )
+
+        # 加行锁后复查再写：vault 关乎资金去向，必须杜绝并发写入与已锁定态竞态。
         with db_transaction.atomic():
             locked = Project.objects.select_for_update().get(pk=project.pk)
-            # 锁内复查开关：与 PATCH 关闭开关共用行锁，杜绝「刚关闭又写入归集地址」。
-            if not locked.contract_receiving_enabled:
-                return contract_receiving_disabled_response()
-            if getattr(locked, vault_field):
+            locked_vault = getattr(locked, vault_field)
+            if (
+                locked_vault
+                and locked_vault != new_vault
+                and locked.has_vault_slots(chain_type)
+            ):
                 return Response(
-                    {"vault": "收款归集地址一旦设置不可修改。"},
+                    {"vault": "已有收款合约使用该归集地址，不可修改。"},
                     status=drf_status.HTTP_409_CONFLICT,
                 )
+            update_fields = [vault_field]
+            if not locked.contract_receiving_enabled:
+                locked.contract_receiving_enabled = True
+                update_fields.append("contract_receiving_enabled")
             setattr(locked, vault_field, new_vault)
             try:
-                locked.save(update_fields=[vault_field])
+                locked.save(update_fields=update_fields)
             except DjangoValidationError as exc:
                 return Response(
                     getattr(exc, "message_dict", {"vault": exc.messages}),

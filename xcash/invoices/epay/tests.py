@@ -1320,6 +1320,8 @@ class EpayNotifyTests(TestCase):
 
     def test_build_return_url_returns_empty_for_native_protocol(self):
         # native 协议没有 epay_order，build_return_url 必须早退而不报错。
+        self.project.webhook = "https://merchant.example.com/webhook"
+        self.project.save(update_fields=["webhook"])
         native_invoice = Invoice.objects.create(
             project=self.project,
             out_no="NATIVE-RETURN-1",
@@ -1416,6 +1418,8 @@ class EpayNotifyTests(TestCase):
         from invoices.models import InvoiceStatus
         from invoices.service import InvoiceService
 
+        self.project.webhook = "https://merchant.example.com/webhook"
+        self.project.save(update_fields=["webhook"])
         native_invoice = Invoice.objects.create(
             project=self.project,
             out_no="NATIVE-1001",

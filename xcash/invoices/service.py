@@ -717,11 +717,20 @@ class InvoiceService:
 
             EpaySubmitService.enqueue_paid_notify(invoice)
         elif invoice.protocol == InvoiceProtocol.NATIVE:
-            WebhookService.create_event(
-                project=invoice.project,
-                payload=cls.build_webhook_payload(invoice),
-                delivery_url=invoice.notify_url,
-            )
+            # Webhook 为可选配置：单笔 notify_url 与项目 webhook 均为空时跳过推送，
+            # 商户仍可通过后台或查询接口获取状态，避免产生注定挂起失败的事件。
+            if invoice.notify_url or invoice.project.webhook:
+                WebhookService.create_event(
+                    project=invoice.project,
+                    payload=cls.build_webhook_payload(invoice),
+                    delivery_url=invoice.notify_url,
+                )
+            else:
+                logger.info(
+                    "项目未配置通知地址，跳过账单 webhook 推送",
+                    invoice=invoice.sys_no,
+                    appid=invoice.project.appid,
+                )
         # 设计决策：开源版本不计算内部手续费或月成交量统计，
         # 账单状态机在 COMPLETED 即为终局，无需后续财务核算步骤。
 

@@ -164,6 +164,8 @@ class ProjectVaultSetSerializer(serializers.Serializer):
 class ProjectDetailSerializer(serializers.ModelSerializer):
     evm_vault_address = serializers.SerializerMethodField()
     tron_vault_address = serializers.SerializerMethodField()
+    evm_vault_locked = serializers.SerializerMethodField()
+    tron_vault_locked = serializers.SerializerMethodField()
     is_ready = serializers.SerializerMethodField()
     ready_errors = serializers.SerializerMethodField()
 
@@ -183,6 +185,8 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             "aml_screening_threshold_usd",
             "evm_vault_address",
             "tron_vault_address",
+            "evm_vault_locked",
+            "tron_vault_locked",
             "is_ready",
             "ready_errors",
             "active",
@@ -194,6 +198,12 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
 
     def get_tron_vault_address(self, obj):
         return obj.tron_vault or None
+
+    def get_evm_vault_locked(self, obj):
+        return bool(obj.evm_vault and obj.has_vault_slots(ChainType.EVM))
+
+    def get_tron_vault_locked(self, obj):
+        return bool(obj.tron_vault and obj.has_vault_slots(ChainType.TRON))
 
     def get_is_ready(self, obj):
         ready, _ = obj.is_ready

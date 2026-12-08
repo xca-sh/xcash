@@ -197,11 +197,19 @@ class DepositService:
 
     @classmethod
     def _notify(cls, deposit: Deposit, *, confirmed: bool) -> None:
+        project = deposit.customer.project
+        if not project.webhook:
+            logger.info(
+                "项目未配置通知地址，跳过充值 webhook 推送",
+                deposit=deposit.sys_no,
+                appid=project.appid,
+            )
+            return
         payload = cls.build_webhook_payload(deposit, confirmed=confirmed)
         # 不吞异常：webhook 事件与充值确认同一事务，创建失败（尤其 DB 级异常会让
         # 外层事务进入 aborted 状态）必须冒泡回滚整个确认，交给确认任务重试，
         # 否则会留下「已入账但商户永远收不到通知」的缺口。与账单确认写法一致。
-        WebhookService.create_event(project=deposit.customer.project, payload=payload)
+        WebhookService.create_event(project=project, payload=payload)
 
     @classmethod
     def notify_completed(cls, deposit: Deposit) -> None:

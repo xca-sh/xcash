@@ -6,7 +6,6 @@
 from unittest.mock import patch
 
 import pytest
-from saas_api.viewsets.projects import ProjectViewSet
 
 from invoices.models import DifferRecipientAddress
 from projects.models import Project
@@ -58,10 +57,41 @@ class TestSetVault:
         project.refresh_from_db()
         assert project.tron_vault == VALID_TRON_VAULT
 
-    def test_set_vault_is_immutable_once_set(self, client, project):
+    def test_set_vault_allows_updating_before_any_slot_exists(self, client, project):
         other = "0x8617E340B3D01FA5F11F306F4090FD50E238070D"
         project.evm_vault = VALID_EVM_VAULT
         project.save(update_fields=["evm_vault"])
+
+        response = client.post(
+            _url(project),
+            data={"chain_type": "evm", "vault": other},
+            content_type="application/json",
+            HTTP_AUTHORIZATION=AUTH_HEADER,
+        )
+        assert response.status_code == 200
+        assert response.json()["evm_vault_address"] == other
+        assert response.json()["evm_vault_locked"] is False
+        project.refresh_from_db()
+        assert project.evm_vault == other
+
+    def test_set_vault_is_immutable_once_slot_exists(self, client, project):
+        from chains.constants import ChainCode
+        from chains.models import VaultSlot
+        from chains.models import VaultSlotUsage
+        from chains.tests_fixtures import make_evm_chain
+
+        other = "0x8617E340B3D01FA5F11F306F4090FD50E238070D"
+        project.evm_vault = VALID_EVM_VAULT
+        project.save(update_fields=["evm_vault"])
+        chain = make_evm_chain(code=ChainCode.Ethereum)
+        VaultSlot.objects.create(
+            chain=chain,
+            project=project,
+            usage=VaultSlotUsage.INVOICE,
+            invoice_index=1,
+            address="0x0000000000000000000000000000000000005678",
+            salt=b"v" * 32,
+        )
 
         response = client.post(
             _url(project),
@@ -132,8 +162,8 @@ class TestSetVault:
 
 
 @pytest.mark.django_db
-class TestSetVaultRequiresContractReceiving:
-    def test_rejects_when_contract_receiving_disabled(self, client, project):
+class TestSetVaultAutoEnablesContractReceiving:
+    def test_auto_enables_contract_receiving_when_disabled(self, client, project):
         project.contract_receiving_enabled = False
         project.save(update_fields=["contract_receiving_enabled"])
 
@@ -144,29 +174,42 @@ class TestSetVaultRequiresContractReceiving:
             HTTP_AUTHORIZATION=AUTH_HEADER,
         )
 
-        assert response.status_code == 400
-        assert response.json() == {
-            "vault": "未开启智能合约收款，不能设置收款归集地址。"
-        }
+        assert response.status_code == 200
+        assert response.json()["contract_receiving_enabled"] is True
+        assert response.json()["evm_vault_address"] == VALID_EVM_VAULT
+        assert response.json()["evm_vault_locked"] is False
         project.refresh_from_db()
-        assert project.evm_vault in (None, "")
+        assert project.contract_receiving_enabled is True
+        assert project.evm_vault == VALID_EVM_VAULT
 
-    def test_rechecks_switch_under_row_lock(self, client, project):
-        """锁外读到的是开启状态，但写入前开关已被并发关闭：锁内复查必须拒绝写入。"""
-        stale = Project.objects.get(pk=project.pk)
-        Project.objects.filter(pk=project.pk).update(contract_receiving_enabled=False)
+    def test_rechecks_slot_lock_under_row_lock(self, client, project):
+        """锁外未检测到合约槽位，但写入前已并发生成合约：锁内复查必须拒绝修改。"""
+        from chains.constants import ChainCode
+        from chains.models import VaultSlot
+        from chains.models import VaultSlotUsage
+        from chains.tests_fixtures import make_evm_chain
 
-        with patch.object(ProjectViewSet, "get_object", return_value=stale):
+        other = "0x8617E340B3D01FA5F11F306F4090FD50E238070D"
+        project.evm_vault = VALID_EVM_VAULT
+        project.save(update_fields=["evm_vault"])
+        chain = make_evm_chain(code=ChainCode.Ethereum)
+        VaultSlot.objects.create(
+            chain=chain,
+            project=project,
+            usage=VaultSlotUsage.INVOICE,
+            invoice_index=1,
+            address="0x0000000000000000000000000000000000009012",
+            salt=b"l" * 32,
+        )
+
+        with patch.object(Project, "has_vault_slots", side_effect=[False, True]):
             response = client.post(
                 _url(project),
-                data={"chain_type": "evm", "vault": VALID_EVM_VAULT},
+                data={"chain_type": "evm", "vault": other},
                 content_type="application/json",
                 HTTP_AUTHORIZATION=AUTH_HEADER,
             )
 
-        assert response.status_code == 400
-        assert response.json() == {
-            "vault": "未开启智能合约收款，不能设置收款归集地址。"
-        }
+        assert response.status_code == 409
         project.refresh_from_db()
-        assert project.evm_vault in (None, "")
+        assert project.evm_vault == VALID_EVM_VAULT

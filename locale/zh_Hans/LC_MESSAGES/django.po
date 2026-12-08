@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 08:42+0000\n"
+"POT-Creation-Date: 2026-12-08 15:01+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -56,8 +56,8 @@ msgstr "运行参数"
 #: config/settings/unfold.py:149 xcash/chains/models.py:924
 #: xcash/deposits/admin.py:122 xcash/invoices/models.py:62
 #: xcash/invoices/models.py:296 xcash/invoices/models.py:813
-#: xcash/projects/admin.py:389 xcash/projects/apps.py:8
-#: xcash/projects/models.py:137 xcash/projects/models.py:345
+#: xcash/projects/admin.py:392 xcash/projects/apps.py:8
+#: xcash/projects/models.py:137 xcash/projects/models.py:365
 #: xcash/templates/admin/index.html:106 xcash/webhooks/admin.py:306
 #: xcash/webhooks/models.py:21
 msgid "项目"
@@ -68,13 +68,13 @@ msgid "项目列表"
 msgstr "项目列表"
 
 #: config/settings/unfold.py:158 xcash/chains/models.py:931
-#: xcash/deposits/models.py:12 xcash/projects/models.py:362
+#: xcash/deposits/models.py:12 xcash/projects/models.py:382
 msgid "客户"
 msgstr "客户"
 
 #: config/settings/unfold.py:163 xcash/core/admin.py:150
-#: xcash/invoices/models.py:82 xcash/projects/admin.py:211
-#: xcash/projects/admin.py:212
+#: xcash/invoices/models.py:82 xcash/projects/admin.py:214
+#: xcash/projects/admin.py:215
 msgid "钱包直收地址"
 msgstr "钱包直收地址"
 
@@ -102,8 +102,8 @@ msgstr "充值记录"
 msgid "充值合约"
 msgstr "充值合约"
 
-#: config/settings/unfold.py:208 xcash/projects/admin.py:367
-#: xcash/projects/admin.py:415 xcash/webhooks/apps.py:8
+#: config/settings/unfold.py:208 xcash/projects/admin.py:370
+#: xcash/projects/admin.py:418 xcash/webhooks/apps.py:8
 msgid "通知"
 msgstr "通知"
 
@@ -429,7 +429,7 @@ msgid "最近错误时间"
 msgstr "最近错误时间"
 
 #: xcash/chains/admin.py:214 xcash/currencies/admin.py:49
-#: xcash/projects/admin.py:305 xcash/projects/admin.py:328
+#: xcash/projects/admin.py:308 xcash/projects/admin.py:331
 msgid "基本信息"
 msgstr "基本信息"
 
@@ -1112,7 +1112,7 @@ msgstr ""
 "账还需等待各链的确认区块数。放慢倍率较大时，请确保各链的「EVM 单次日志请求最"
 "大区块数」覆盖一个空闲周期内的出块，否则每轮会拆成多次请求。"
 
-#: xcash/core/admin.py:169 xcash/projects/admin.py:374
+#: xcash/core/admin.py:169 xcash/projects/admin.py:377
 msgid "AML 筛查"
 msgstr "AML 筛查"
 
@@ -2097,69 +2097,69 @@ msgstr "账单项目必须与 EPay 商户项目一致。"
 msgid "EPay 商户 ID 必须与所属商户一致。"
 msgstr "EPay 商户 ID 必须与所属商户一致。"
 
-#: xcash/projects/admin.py:38 xcash/projects/models.py:42
+#: xcash/projects/admin.py:39 xcash/projects/models.py:42
 msgid "只有符合白名单的 IP 才可以与本网关交互，支持 IP 地址或 IP 网段"
 msgstr "只有符合白名单的 IP 才可以与本网关交互，支持 IP 地址或 IP 网段"
 
-#: xcash/projects/admin.py:39 xcash/projects/models.py:44
+#: xcash/projects/admin.py:40 xcash/projects/models.py:44
 msgid "可同时设置多个，中间用英文逗号 ',' 分割"
 msgstr "可同时设置多个，中间用英文逗号 ',' 分割"
 
-#: xcash/projects/admin.py:40 xcash/projects/models.py:46
+#: xcash/projects/admin.py:41 xcash/projects/models.py:46
 msgid "* 代表允许所有 IP 访问"
 msgstr "* 代表允许所有 IP 访问"
 
-#: xcash/projects/admin.py:47 xcash/projects/models.py:50
+#: xcash/projects/admin.py:48 xcash/projects/models.py:50
 msgid "通知地址"
 msgstr "通知地址"
 
-#: xcash/projects/admin.py:50 xcash/projects/models.py:53
+#: xcash/projects/admin.py:51 xcash/projects/models.py:53
 msgid "用于本网关发送通知到商户后端"
 msgstr "用于本网关发送通知到商户后端"
 
-#: xcash/projects/admin.py:84
+#: xcash/projects/admin.py:85
 msgid "通知地址必须使用 https。"
 msgstr "通知地址必须使用 https。"
 
-#: xcash/projects/admin.py:100
+#: xcash/projects/admin.py:101
 msgid "IP 白名单格式错误."
 msgstr "IP 白名单格式错误."
 
-#: xcash/projects/admin.py:118
-msgid "EVM 收款归集地址一旦设置不可修改。"
-msgstr "EVM 收款归集地址一旦设置不可修改。"
+#: xcash/projects/admin.py:120
+msgid "已有收款合约使用该 EVM 归集地址，不可修改。"
+msgstr "已有收款合约使用该 EVM 归集地址，不可修改。"
 
-#: xcash/projects/admin.py:137
-msgid "Tron 收款归集地址一旦设置不可修改。"
-msgstr "Tron 收款归集地址一旦设置不可修改。"
+#: xcash/projects/admin.py:140
+msgid "已有收款合约使用该 Tron 归集地址，不可修改。"
+msgstr "已有收款合约使用该 Tron 归集地址，不可修改。"
 
-#: xcash/projects/admin.py:172
+#: xcash/projects/admin.py:175
 msgid "显示或隐藏密钥"
 msgstr "显示或隐藏密钥"
 
-#: xcash/projects/admin.py:190 xcash/projects/admin.py:191
+#: xcash/projects/admin.py:193 xcash/projects/admin.py:194
 msgid "EPay 配置"
 msgstr "EPay 配置"
 
-#: xcash/projects/admin.py:262
+#: xcash/projects/admin.py:265
 msgid "支持按项目名称、Appid 或通知地址搜索"
 msgstr "支持按项目名称、Appid 或通知地址搜索"
 
-#: xcash/projects/admin.py:313
+#: xcash/projects/admin.py:316
 msgid ""
 "创建后会自动分配 Appid 与 HMAC 密钥；收款归集地址等资金配置在项目详情页补齐。"
 msgstr ""
 "创建后会自动分配 Appid 与 HMAC 密钥；收款归集地址等资金配置在项目详情页补齐。"
 
-#: xcash/projects/admin.py:317 xcash/projects/admin.py:357
+#: xcash/projects/admin.py:320 xcash/projects/admin.py:360
 msgid "安全"
 msgstr "安全"
 
-#: xcash/projects/admin.py:341
+#: xcash/projects/admin.py:344
 msgid "资金"
 msgstr "资金"
 
-#: xcash/projects/admin.py:352
+#: xcash/projects/admin.py:355
 msgid ""
 "收款归集地址一旦设置不可修改：它参与 VaultSlot 合约地址推导，变更会让历史收款"
 "地址全部失效。"
@@ -2167,55 +2167,55 @@ msgstr ""
 "收款归集地址一旦设置不可修改：它参与 VaultSlot 合约地址推导，变更会让历史收款"
 "地址全部失效。"
 
-#: xcash/projects/admin.py:381
+#: xcash/projects/admin.py:384
 msgid "查询数据源在系统设置中统一配置。"
 msgstr "查询数据源在系统设置中统一配置。"
 
-#: xcash/projects/admin.py:394
+#: xcash/projects/admin.py:397
 msgid "就绪"
 msgstr "就绪"
 
-#: xcash/projects/admin.py:402
+#: xcash/projects/admin.py:405
 msgid "已就绪"
 msgstr "已就绪"
 
-#: xcash/projects/admin.py:402
+#: xcash/projects/admin.py:405
 msgid "未就绪"
 msgstr "未就绪"
 
-#: xcash/projects/admin.py:405
+#: xcash/projects/admin.py:408
 msgid "环境"
 msgstr "环境"
 
-#: xcash/projects/admin.py:413
+#: xcash/projects/admin.py:416
 msgid "测试"
 msgstr "测试"
 
-#: xcash/projects/admin.py:413
+#: xcash/projects/admin.py:416
 msgid "生产"
 msgstr "生产"
 
-#: xcash/projects/admin.py:419
+#: xcash/projects/admin.py:422
 msgid "收款模式"
 msgstr "收款模式"
 
-#: xcash/projects/admin.py:427
+#: xcash/projects/admin.py:430
 msgid "项目状态"
 msgstr "项目状态"
 
-#: xcash/projects/admin.py:438
+#: xcash/projects/admin.py:441
 msgid "所有检查项已通过，项目可正常运行"
 msgstr "所有检查项已通过，项目可正常运行"
 
-#: xcash/projects/admin.py:458
+#: xcash/projects/admin.py:461
 msgid "项目未就绪，请处理以下问题"
 msgstr "项目未就绪，请处理以下问题"
 
-#: xcash/projects/admin.py:471
+#: xcash/projects/admin.py:474
 msgid "支持按客户 UID 或项目名称搜索"
 msgstr "支持按客户 UID 或项目名称搜索"
 
-#: xcash/projects/admin.py:480
+#: xcash/projects/admin.py:483
 msgid "充值笔数"
 msgstr "充值笔数"
 
@@ -2335,76 +2335,72 @@ msgstr ""
 "测试项目只能使用测试网链（创建充值收款地址、账单收款仅限测试网）；非测试项目"
 "只能使用主网。用于隔离主网与测试网代币，防止混淆。"
 
-#: xcash/projects/models.py:156
-msgid "收款归集地址一旦设置不可修改。"
-msgstr "收款归集地址一旦设置不可修改。"
+#: xcash/projects/models.py:163
+msgid "已有收款合约使用该归集地址，不可修改。"
+msgstr "已有收款合约使用该归集地址，不可修改。"
 
-#: xcash/projects/models.py:197
+#: xcash/projects/models.py:204
 msgid "已设置收款归集地址，不能关闭智能合约收款。"
 msgstr "已设置收款归集地址，不能关闭智能合约收款。"
 
-#: xcash/projects/models.py:201
+#: xcash/projects/models.py:208
 msgid "未开启智能合约收款，不能设置收款归集地址。"
 msgstr "未开启智能合约收款，不能设置收款归集地址。"
 
-#: xcash/projects/models.py:204
+#: xcash/projects/models.py:211
 msgid "需先设置 EVM 收款归集地址。"
 msgstr "需先设置 EVM 收款归集地址。"
 
-#: xcash/projects/models.py:205
+#: xcash/projects/models.py:212
 msgid "需先设置 Tron 收款归集地址。"
 msgstr "需先设置 Tron 收款归集地址。"
 
-#: xcash/projects/models.py:211
+#: xcash/projects/models.py:218
 msgid "未开启智能合约收款，账单只能使用钱包直收。"
 msgstr "未开启智能合约收款，账单只能使用钱包直收。"
 
-#: xcash/projects/models.py:247
+#: xcash/projects/models.py:254
 msgid "EVM 收款归集地址必须是 checksum 地址。"
 msgstr "EVM 收款归集地址必须是 checksum 地址。"
 
-#: xcash/projects/models.py:251
+#: xcash/projects/models.py:258
 msgid "Tron 收款归集地址必须是 Base58 地址。"
 msgstr "Tron 收款归集地址必须是 Base58 地址。"
 
-#: xcash/projects/models.py:254
+#: xcash/projects/models.py:261
 #, python-format
 msgid "不支持的链类型: %(chain_type)s"
 msgstr "不支持的链类型: %(chain_type)s"
 
-#: xcash/projects/models.py:264
+#: xcash/projects/models.py:271
 msgid "收款归集地址已被其他项目地址占用。"
 msgstr "收款归集地址已被其他项目地址占用。"
 
-#: xcash/projects/models.py:269
+#: xcash/projects/models.py:276
 msgid "收款归集地址已被钱包直收地址占用。"
 msgstr "收款归集地址已被钱包直收地址占用。"
 
-#: xcash/projects/models.py:318
+#: xcash/projects/models.py:340
 msgid "钱包未配置"
 msgstr "钱包未配置"
 
-#: xcash/projects/models.py:324
+#: xcash/projects/models.py:346
 msgid "EVM 归集地址未配置"
 msgstr "EVM 归集地址未配置"
 
-#: xcash/projects/models.py:330
+#: xcash/projects/models.py:352
 msgid "Tron 归集地址未配置"
 msgstr "Tron 归集地址未配置"
 
-#: xcash/projects/models.py:332
+#: xcash/projects/models.py:354
 msgid "IP 白名单未配置"
 msgstr "IP 白名单未配置"
 
-#: xcash/projects/models.py:334
-msgid "通知地址未配置"
-msgstr "通知地址未配置"
-
-#: xcash/projects/models.py:349
+#: xcash/projects/models.py:369
 msgid "客户UID"
 msgstr "客户UID"
 
-#: xcash/projects/models.py:352
+#: xcash/projects/models.py:372
 msgid "加入时间"
 msgstr "加入时间"
 

@@ -1,5 +1,14 @@
+from datetime import timedelta
+
+import shortuuid
+from django.db import IntegrityError
+from django.db import transaction as db_transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status as drf_status
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 from saas_api.authentication import SaasTokenAuthentication
 from saas_api.csv_export import csv_response
@@ -8,13 +17,17 @@ from saas_api.csv_export import iso
 from saas_api.invoice_status import DISPLAY_STATUS_FILTERS
 from saas_api.invoice_status import display_status
 from saas_api.list_filters import filter_invoices
+from saas_api.serializers.invoices import SaasInvoiceCreateSerializer
 from saas_api.serializers.invoices import SaasInvoiceDetailSerializer
 
 from common.error_codes import ErrorCode
 from common.exceptions import APIError
+from common.permission_check import check_saas_permission
 from common.permissions import RejectAll
 from common.utils.math import format_decimal_stripped
 from invoices.models import Invoice
+from invoices.service import InvoiceService
+from projects.models import Project
 
 EXPORT_COLUMNS = [
     "sys_no",
@@ -60,12 +73,12 @@ def export_row(invoice: Invoice) -> list:
 
 
 class SaasInvoiceViewSet(ModelViewSet):
-    """内部 Invoice API 已废弃创建能力，仅保留查询。"""
+    """内部 Invoice API：供 SaaS 商户中心查询、导出与一键创建收款账单。"""
 
     authentication_classes = [SaasTokenAuthentication]
     permission_classes = [IsAuthenticated]
     lookup_field = "sys_no"
-    http_method_names = ["get", "head", "options"]
+    http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
         queryset = Invoice.objects.filter(
@@ -98,6 +111,58 @@ class SaasInvoiceViewSet(ModelViewSet):
             )
         return queryset.filter(condition)
 
+    def create(self, request, project_appid=None):
+        """商户中心一键创建收款账单 / 测试账单，无需编写签名代码即可获得收银台链接。"""
+        project = get_object_or_404(Project, appid=project_appid)
+        if not project.active:
+            raise APIError(ErrorCode.ACCESS_DENY)
+        ready, errors = project.is_ready
+        if not ready:
+            raise APIError(
+                ErrorCode.PROJECT_NOT_READY,
+                detail="; ".join(str(e) for e in errors),
+            )
+        check_saas_permission(appid=project.appid, action="invoice")
+
+        serializer = SaasInvoiceCreateSerializer(data=request.data)
+        if not serializer.is_valid():
+            raise APIError(ErrorCode.PARAMETER_ERROR, detail=serializer.errors)
+        validated = serializer.validated_data
+
+        out_no = (validated.get("out_no") or "").strip() or (
+            f"DASH-{shortuuid.ShortUUID().random(length=10).upper()}"
+        )
+        title = (validated.get("title") or "").strip() or "收款账单"
+
+        InvoiceService.ensure_waiting_capacity(project)
+        methods = InvoiceService.finalize_methods(
+            project=project,
+            requested=validated.get("methods") or {},
+        )
+
+        try:
+            with db_transaction.atomic():
+                invoice = Invoice.objects.create(
+                    project=project,
+                    out_no=out_no,
+                    title=title,
+                    currency_id=validated["currency"],
+                    amount=validated["amount"],
+                    methods=methods,
+                    expires_at=timezone.now()
+                    + timedelta(minutes=validated["duration"]),
+                    notify_url=validated.get("notify_url") or "",
+                    return_url=validated.get("return_url") or "",
+                )
+        except IntegrityError as exc:
+            raise APIError(ErrorCode.DUPLICATE_OUT_NO) from exc
+
+        InvoiceService.initialize_invoice(invoice)
+        return Response(
+            SaasInvoiceDetailSerializer(invoice, context={"request": request}).data,
+            status=drf_status.HTTP_201_CREATED,
+        )
+
     @action(detail=False, methods=["get"])
     def export(self, request, project_appid=None):
         """按与列表相同的筛选条件导出 CSV，不分页，超过行数上限返回 400。"""
@@ -110,9 +175,11 @@ class SaasInvoiceViewSet(ModelViewSet):
         )
 
     def get_serializer_class(self):
+        if self.action == "create":
+            return SaasInvoiceCreateSerializer
         return SaasInvoiceDetailSerializer
 
     def get_permissions(self):
-        if self.action in ("list", "retrieve", "export"):
+        if self.action in ("list", "retrieve", "create", "export"):
             return [IsAuthenticated()]
         return [RejectAll()]

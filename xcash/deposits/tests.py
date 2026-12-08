@@ -188,6 +188,23 @@ class DepositNotificationTests(TestCase):
 
     @patch("deposits.service.send_saas_callback")
     @patch("deposits.service.WebhookService.create_event")
+    @patch.object(DepositService, "schedule_collect_for_completed_deposit")
+    def test_confirm_deposit_skips_merchant_webhook_when_project_webhook_blank(
+        self, schedule_collect, create_event_mock, send_saas_callback_mock
+    ):
+        context = create_deposit_context()
+        Project.objects.filter(pk=context.customer.project_id).update(webhook="")
+        context.customer.project.refresh_from_db()
+
+        deposit = DepositService.create_confirmed_deposit(context.transfer)
+
+        self.assertIsNotNone(deposit)
+        schedule_collect.assert_called_once_with(deposit)
+        create_event_mock.assert_not_called()
+        send_saas_callback_mock.assert_called_once()
+
+    @patch("deposits.service.send_saas_callback")
+    @patch("deposits.service.WebhookService.create_event")
     @patch.object(
         DepositService,
         "schedule_collect_for_completed_deposit",
@@ -373,6 +390,7 @@ class DepositNotificationTests(TestCase):
     ):
         project = Project.objects.create(
             name="DemoConfirm",
+            webhook="https://merchant.example.com/webhook",
         )
         customer = Customer.objects.create(project=project, uid="customer-confirm")
         chain = Chain.objects.create(
@@ -432,7 +450,10 @@ class DepositNotificationTests(TestCase):
 
 def create_deposit_context(*, native: bool = False, confirmed: bool = True):
     wallet = Wallet.objects.create()
-    project = Project.objects.create(name="DepositTestProject")
+    project = Project.objects.create(
+        name="DepositTestProject",
+        webhook="https://merchant.example.com/webhook",
+    )
     customer = Customer.objects.create(project=project, uid="deposit-test-customer")
     vault = Address.objects.create(
         wallet=wallet,
@@ -505,7 +526,10 @@ def create_deposit_context(*, native: bool = False, confirmed: bool = True):
 
 def create_tron_deposit_context(*, native=False):
     wallet = Wallet.objects.create()
-    project = Project.objects.create(name="TronDepositTestProject")
+    project = Project.objects.create(
+        name="TronDepositTestProject",
+        webhook="https://merchant.example.com/webhook",
+    )
     customer = Customer.objects.create(project=project, uid="tron-deposit-customer")
     chain = Chain.objects.create(
         code=ChainCode.Tron,
