@@ -20,16 +20,9 @@
 
 ## 提交前检查（强制）
 
-- 每次提交前（含自动提交），必须先读取本仓库当前 `.github/workflows/` 下的工作流。按目标分支、事件、路径过滤和任务条件确定适用的检查，以最新工作流为准。跨仓库改动要分别核对和执行。
-- 按 `.github/workflows/ci.yml` 判断 `main` 推送是否触发 CI 时，须将未推送的本地提交和本次改动一起考虑。只有全部变更均匹配 `paths-ignore` 才可跳过。向 `main` 发起的 PR 没有该路径豁免。
-- 触发 CI 时必须完成以下四组检查。
-  - **全仓库静态检查**先运行 `uv sync --group dev --locked`，再依次执行 `uv run ruff check --output-format=github .`、`uv run black --check --diff .`、`PYTHONPATH=xcash uv run lint-imports`。**Black 是唯一的 Python 格式化器，禁止使用 `ruff format`。**
-  - **后端检查**使用隔离的 PostgreSQL 和 Redis，按各步指定的 Django 设置和测试占位值执行 `uv run python manage.py makemigrations --check --dry-run`、`./scripts/dev-lint-migrations.sh`、`uv run pytest -q --create-db`、`uv run python manage.py check --deploy`。
-  - **前端检查**在 `pay-fronted/` 中依次执行 `pnpm install --frozen-lockfile`、`pnpm lint`、`pnpm build`。
-  - **镜像检查**在仓库根目录执行 `docker buildx build --platform linux/amd64 -f ./compose/production/django/Dockerfile --target python-run-stage --output=type=cacheonly .`。
-- 对最终待提交内容执行全部适用检查，遵循工作流指定的工具版本、依赖锁文件、工作目录、环境和命令。不得用局部测试、其他工具或旧结果替代。检查后又改了文件，须重跑受影响的检查。
-- 必需检查失败、漏跑或受阻时不得自动提交。先修复并复查，仍受阻时说明未通过的步骤和原因。汇报时区分本地检查、按工作流明确跳过的项目和 GitHub 实际运行结果。
-- 提交前只执行验证步骤，不登录镜像仓库、不推送代码或镜像、不发布或部署。
+- 提交前参照本仓库最新的 `.github/workflows/`，在本地跑通本次代码改动涉及的测试和静态检查。对本次改动的 Python 文件执行 `uv run ruff check` 和 `uv run black --check --diff`。格式化只用 Black，禁止 `ruff format`。
+- 仅修改文档或 `AGENTS.md` 时，核对本次 diff 并运行 `git diff --check` 即可。不要因之前未推送的提交扩大检查范围。
+- 本地必需检查未通过时不自动提交。完整 CI 和镜像构建交给 GitHub Actions，除非用户明确要求，否则不在本地复跑整条流水线或构建镜像。
 
 ## 测试要求
 
