@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -149,14 +150,47 @@ class TransferService:
         *,
         observed: ObservedTransferPayload,
     ) -> ObservedTransferCreateResult:
-        """统一入口：将"外部服务商 / 内部扫描"观察到的链上转账写入 Transfer。
+        """统一入口：将"外部服务商 / 内部扫描"观察到的单条链上转账写入 Transfer。
 
         Transfer 创建不能分散在各链 provider/scanner 内部各写各的。
-        后续无论是 EVM 自扫还是其他链监听，都应通过这个入口落库，
-        以统一幂等语义、唯一键冲突判定和后续扩展能力。
+        后续无论是 EVM 自扫还是其他链监听，都应通过这个入口（或多事件交易的
+        create_observed_tx_transfers）落库，以统一幂等语义、唯一键冲突判定和重组保护。
         """
+        return TransferService.create_observed_tx_transfers(observed_list=[observed])[0]
+
+    @staticmethod
+    def create_observed_tx_transfers(
+        *,
+        observed_list: Sequence[ObservedTransferPayload],
+    ) -> list[ObservedTransferCreateResult]:
+        """按单笔交易原子对账并落库同一区块下的全部观测入账事件。
+
+        单笔链上交易可能包含多条外部入账（如交易所批量提现、聚合路由、同交易原生币与
+        ERC20 入账）。必须在同一事务内基于该交易的新块完整事件集合做重组对账：
+        - 只有旧块上已 CONFIRMED 的入账在新块事件集合中消失或内容变更时才判冲突，
+          不会把同交易内不同 event_index 的合法事件互相误判为冲突；
+        - 旧块未确认记录的 drop 与新块多条入账的创建、入队同事务提交，中途发生瞬时
+          异常时整体回滚，触发确认重放的旧记录不会被提前删掉，重试仍可完整恢复。
+        """
+        if not observed_list:
+            return []
+
+        first = observed_list[0]
+        chain = first.chain
+        tx_hash = first.tx_hash
+        block_hash = first.block_hash
+        for item in observed_list[1:]:
+            if (
+                item.chain.pk != chain.pk
+                or item.tx_hash != tx_hash
+                or item.block_hash != block_hash
+            ):
+                raise ValueError(
+                    "create_observed_tx_transfers 仅接受同链、同交易、同区块的观测事件"
+                )
+
         with transaction.atomic():
-            # 这里不对 Chain 行加锁。需要串行化的只是同一笔链上事件的「查已存在 →
+            # 这里不对 Chain 行加锁。需要串行化的只是同一笔链上交易的「查已存在 →
             # reorg drop → 重建」，而 (chain, hash, event_index) 唯一约束加下方的
             # IntegrityError 回查已经把并发完整收口：两个 worker 同时重建时必然只有
             # 一个 INSERT 成功，另一个走回查分支拿到同一行。
@@ -166,49 +200,87 @@ class TransferService:
             # 被外层事务包裹时（EVM 内部交易收口）这把链锁还会一直持有到业务撮合与
             # 确认走完，且与「先锁 VaultSlot 再读 Chain」的余额刷新路径构成反向加锁
             # 顺序，周期性触发死锁。
-            chain = observed.chain
-            # 重组可能改变事件序号。除同一事件，还要锁住该交易在旧块上的记录，
-            # 避免旧事件确认与新事件落库并发。同块其他事件独立入账，不必加载。
-            related = (
+            #
+            # 重组可能改变事件序号：锁住本交易所有旧块记录以及新块上同 event_index
+            # 的记录，按 pk 升序避免死锁；同块其他事件独立入账，不必加载。
+            incoming_indexes = [
+                obs.event_index for obs in observed_list if obs.event_index is not None
+            ]
+            filter_q = ~Q(block_hash=block_hash)
+            if incoming_indexes:
+                filter_q |= Q(event_index__in=incoming_indexes)
+            if any(obs.event_index is None for obs in observed_list):
+                filter_q |= Q(event_index__isnull=True)
+
+            related = list(
                 Transfer.objects.select_for_update()
-                .filter(chain=chain, hash=observed.tx_hash)
-                .filter(
-                    Q(event_index=observed.event_index)
-                    | ~Q(block_hash=observed.block_hash)
-                )
+                .filter(chain=chain, hash=tx_hash)
+                .filter(filter_q)
                 .order_by("pk")
             )
-            existing = None
-            for row in related:
-                if row.event_index == observed.event_index:
-                    existing = row
-                if row.status != TransferStatus.CONFIRMED or observed.matches_event(
-                    row
-                ):
+
+            confirmed_rows = [
+                row for row in related if row.status == TransferStatus.CONFIRMED
+            ]
+            for row in confirmed_rows:
+                if any(obs.matches_event(row) for obs in observed_list):
                     continue
                 # 已经入账的事件不能自动撤销，换序号重新建账也可能重复付款。
                 logger.error(
                     "已确认入账与新观测事件冲突，暂停该事件入账，需人工核对",
                     chain=chain.code,
-                    tx_hash=observed.tx_hash,
+                    tx_hash=tx_hash,
                     transfer_id=row.pk,
-                    event_index=observed.event_index,
+                    event_index=first.event_index,
                 )
-                return ObservedTransferCreateResult(
-                    transfer=None, created=False, conflict=True
-                )
+                return [
+                    ObservedTransferCreateResult(
+                        transfer=None, created=False, conflict=True
+                    )
+                    for _ in observed_list
+                ]
 
+            observed_by_index: dict[int | None, ObservedTransferPayload] = {}
+            for obs in observed_list:
+                observed_by_index.setdefault(obs.event_index, obs)
+
+            preserved_confirming: dict[int | None, Transfer] = {}
             for row in related:
-                if row != existing:
-                    row.drop()
-            if existing is not None:
-                if existing.status == TransferStatus.CONFIRMED:
+                if row.status == TransferStatus.CONFIRMED:
+                    continue
+                incoming = observed_by_index.get(row.event_index)
+                if (
+                    incoming is not None
+                    and row.block == incoming.block
+                    and row.block_hash == incoming.block_hash
+                ):
+                    preserved_confirming[row.event_index] = row
+                    continue
+                if incoming is not None:
+                    logger.warning(
+                        "Observed transfer tx reorg detected",
+                        source=incoming.source,
+                        chain=chain.code,
+                        tx_hash=tx_hash,
+                        incoming_block=incoming.block,
+                        incoming_block_hash=incoming.block_hash,
+                        dropped_transfer_id=row.pk,
+                    )
+                row.drop()
+
+            results: list[ObservedTransferCreateResult] = []
+            for observed in observed_list:
+                confirmed = next(
+                    (row for row in confirmed_rows if observed.matches_event(row)),
+                    None,
+                )
+                if confirmed is not None:
                     chain_position_changed = (
-                        existing.block != observed.block
-                        or existing.block_hash != observed.block_hash
+                        confirmed.block != observed.block
+                        or confirmed.block_hash != observed.block_hash
                     )
                     updated_fields = TransferService._refresh_confirmed_observation(
-                        transfer=existing,
+                        transfer=confirmed,
                         observed=observed,
                     )
                     log = logger.warning if chain_position_changed else logger.debug
@@ -217,19 +289,20 @@ class TransferService:
                         source=observed.source,
                         chain=chain.code,
                         tx_hash=observed.tx_hash,
-                        transfer_id=existing.pk,
-                        confirm_mode=existing.confirm_mode,
+                        transfer_id=confirmed.pk,
+                        confirm_mode=confirmed.confirm_mode,
                         updated_fields=updated_fields,
                     )
-                    return ObservedTransferCreateResult(
-                        transfer=existing,
-                        created=False,
+                    results.append(
+                        ObservedTransferCreateResult(
+                            transfer=confirmed,
+                            created=False,
+                        )
                     )
+                    continue
 
-                if (
-                    existing.block == observed.block
-                    and existing.block_hash == observed.block_hash
-                ):
+                existing = preserved_confirming.get(observed.event_index)
+                if existing is not None:
                     logger.debug(
                         "Observed transfer replay ignored",
                         source=observed.source,
@@ -237,77 +310,83 @@ class TransferService:
                         tx_hash=observed.tx_hash,
                         transfer_id=existing.pk,
                     )
-                    return ObservedTransferCreateResult(
-                        transfer=existing,
-                        created=False,
+                    results.append(
+                        ObservedTransferCreateResult(
+                            transfer=existing,
+                            created=False,
+                        )
                     )
+                    continue
 
-                logger.warning(
-                    "Observed transfer tx reorg detected",
-                    source=observed.source,
-                    chain=chain.code,
-                    tx_hash=observed.tx_hash,
-                    incoming_block=observed.block,
-                    incoming_block_hash=observed.block_hash,
-                    dropped_transfer_id=existing.pk,
+                create_kwargs = TransferService._build_observed_transfer_kwargs(
+                    observed
                 )
-                existing.drop()
-
-            create_kwargs = TransferService._build_observed_transfer_kwargs(observed)
-            create_kwargs["chain"] = chain
-            try:
-                # 唯一键冲突会触发 IntegrityError；用内层 savepoint 包住，避免外层事务直接进入 broken 状态。
-                with transaction.atomic():
-                    transfer = Transfer.objects.create(**create_kwargs)
-                # 只有首次真正落库成功的观测转账才需要派发一次业务处理任务。
-                TransferService.enqueue_processing(transfer)
-                return ObservedTransferCreateResult(transfer=transfer, created=True)
-            except DataError as exc:
-                logger.warning(
-                    "Observed transfer value outside database range",
-                    source=observed.source,
-                    chain=chain.code,
-                    tx_hash=observed.tx_hash,
-                    event_index=observed.event_index,
-                    value=str(observed.value),
-                    amount=str(observed.amount),
-                    error=str(exc),
-                )
-                return ObservedTransferCreateResult(
-                    transfer=None,
-                    created=False,
-                    conflict=True,
-                )
-            except IntegrityError:
-                existing = Transfer.objects.filter(
-                    chain=chain,
-                    hash=observed.tx_hash,
-                    event_index=observed.event_index,
-                ).first()
-                if existing is None:
+                create_kwargs["chain"] = chain
+                try:
+                    # 唯一键冲突会触发 IntegrityError；用内层 savepoint 包住，避免外层事务直接进入 broken 状态。
+                    with transaction.atomic():
+                        transfer = Transfer.objects.create(**create_kwargs)
+                    # 只有首次真正落库成功的观测转账才需要派发一次业务处理任务。
+                    TransferService.enqueue_processing(transfer)
+                    preserved_confirming[observed.event_index] = transfer
+                    results.append(
+                        ObservedTransferCreateResult(transfer=transfer, created=True)
+                    )
+                except DataError as exc:
                     logger.warning(
-                        "Observed transfer integrity conflict without existing row",
+                        "Observed transfer value outside database range",
                         source=observed.source,
                         chain=chain.code,
                         tx_hash=observed.tx_hash,
+                        event_index=observed.event_index,
+                        value=str(observed.value),
+                        amount=str(observed.amount),
+                        error=str(exc),
                     )
-                    return ObservedTransferCreateResult(
-                        transfer=None,
-                        created=False,
-                        conflict=True,
+                    results.append(
+                        ObservedTransferCreateResult(
+                            transfer=None,
+                            created=False,
+                            conflict=True,
+                        )
                     )
+                except IntegrityError:
+                    existing = Transfer.objects.filter(
+                        chain=chain,
+                        hash=observed.tx_hash,
+                        event_index=observed.event_index,
+                    ).first()
+                    if existing is None:
+                        logger.warning(
+                            "Observed transfer integrity conflict without existing row",
+                            source=observed.source,
+                            chain=chain.code,
+                            tx_hash=observed.tx_hash,
+                        )
+                        results.append(
+                            ObservedTransferCreateResult(
+                                transfer=None,
+                                created=False,
+                                conflict=True,
+                            )
+                        )
+                        continue
 
-                logger.debug(
-                    "Observed transfer replay ignored",
-                    source=observed.source,
-                    chain=chain.code,
-                    tx_hash=observed.tx_hash,
-                    transfer_id=existing.pk,
-                )
-                return ObservedTransferCreateResult(
-                    transfer=existing,
-                    created=False,
-                )
+                    logger.debug(
+                        "Observed transfer replay ignored",
+                        source=observed.source,
+                        chain=chain.code,
+                        tx_hash=observed.tx_hash,
+                        transfer_id=existing.pk,
+                    )
+                    preserved_confirming[observed.event_index] = existing
+                    results.append(
+                        ObservedTransferCreateResult(
+                            transfer=existing,
+                            created=False,
+                        )
+                    )
+            return results
 
     @staticmethod
     def assign_type_and_mode(

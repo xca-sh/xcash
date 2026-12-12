@@ -136,17 +136,29 @@ class TronScanner:
                         event.observed.to_address for event in parsed_events
                     )
                     events_seen += len(parsed_events)
+                    observed_by_tx: dict[
+                        tuple[str, str], list[ObservedTransferPayload]
+                    ] = {}
                     for event in parsed_events:
+                        observed_by_tx.setdefault(
+                            (event.observed.tx_hash, event.observed.block_hash), []
+                        ).append(event.observed)
+                    for tx_events in observed_by_tx.values():
                         # 落库失败一律上抛，游标停在本块之前，由下一轮重扫幂等恢复。
                         # 不能按异常类型挑出"可跳过"的单条事件：入队业务处理与落库同一
                         # 事务，Procrastinate 会把死锁、连接中断等暂时性 DB 故障改包成
                         # 非 django.db.Error 的 ConnectorException，按类型放行就会回滚
                         # Transfer 后照常推进游标，把真实入账永久丢弃。确定性脏数据
                         # （值超界 DataError、唯一键冲突 IntegrityError）已在
-                        # create_observed_transfer 内部用 savepoint 消化。
-                        TransferService.create_observed_transfer(
-                            observed=event.observed
-                        )
+                        # create_observed_tx_transfers 内部用 savepoint 消化。
+                        if len(tx_events) == 1:
+                            TransferService.create_observed_transfer(
+                                observed=tx_events[0]
+                            )
+                        else:
+                            TransferService.create_observed_tx_transfers(
+                                observed_list=tx_events
+                            )
                     blocks_scanned += 1
                     last_successfully_scanned = block_number
         except Exception as exc:

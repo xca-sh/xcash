@@ -298,8 +298,10 @@ class TronAdapterTests(SimpleTestCase):
         for payload in (
             {"Error": "node unavailable"},
             {"id": "b" * 64, "blockNumber": 123},
+            {"id": ["a" * 64], "blockNumber": 123},
             {"id": "a" * 64, "receipt": {"net_usage": 268}},
             {"id": "a" * 64, "blockNumber": 123, "receipt": []},
+            {"id": "a" * 64, "blockNumber": 123, "receipt": {"result": ["REVERT"]}},
             None,
         ):
             with self.subTest(payload=payload):
@@ -307,10 +309,45 @@ class TronAdapterTests(SimpleTestCase):
                 self.assertIsInstance(
                     adapter.tx_result(chain, "a" * 64), TronClientError
                 )
+        client.get_transaction_info_by_id.return_value = {
+            "id": "A" * 64,
+            "blockNumber": 123,
+            "receipt": {"result": "SUCCESS"},
+        }
+        client.get_solid_block_id.return_value = "b" * 64
+        self.assertEqual(
+            adapter.tx_result(chain, "a" * 64).status, TxCheckStatus.SUCCEEDED
+        )
         client.get_transaction_info_by_id.return_value = {}
         self.assertEqual(
             adapter.tx_result(chain, "a" * 64).status, TxCheckStatus.MISSING
         )
+
+    @patch("tron.adapter.TronHttpClient")
+    def test_is_orphaned_checks_solid_block_id_before_allowing_reap(self, client_cls):
+        from tron.adapter import TronAdapter
+
+        adapter = TronAdapter()
+        client = client_cls.return_value
+        transfer = SimpleNamespace(
+            chain=SimpleNamespace(code="tron"),
+            block=123,
+            block_hash="a" * 64,
+        )
+        client.get_solid_block_id.return_value = "a" * 64
+        self.assertFalse(adapter.is_orphaned(transfer))
+
+        client.get_solid_block_id.return_value = "b" * 64
+        self.assertTrue(adapter.is_orphaned(transfer))
+
+        with self.assertRaises(ValueError):
+            adapter.is_orphaned(
+                SimpleNamespace(
+                    chain=SimpleNamespace(code="tron"),
+                    block=123,
+                    block_hash="invalid",
+                )
+            )
 
     def trc20_get_balance_with(self, payload: dict) -> int:
         """走 TRC20 分支查询余额：crypto 与 chain.native_coin 非同一对象。"""
@@ -1420,6 +1457,48 @@ class TronTxTaskBroadcastResourceGuardTests(TestCase):
         lookup.return_value = TxCheckResult(status=TxCheckStatus.MISSING)
         self.broadcast_once(task)
         rebroadcast.assert_called_once()
+
+    @patch("tron.models.TronTxTask.broadcast")
+    @patch("tron.models.TronTxTask.rebroadcast_expired_submitted")
+    @patch("tron.tx_loop.AdapterFactory.get_adapter")
+    def test_dispatch_backs_off_after_receipt_error_and_unconfirmed_receipt(
+        self, get_adapter, rebroadcast, broadcast
+    ):
+        failing_task = self.make_task()
+        failing_task.base_task.append_tx_hash("1" * 64)
+        waiting_task = self.make_task()
+        waiting_task.base_task.append_tx_hash("2" * 64)
+        self.make_task()
+        TxTask.objects.filter(pk=waiting_task.base_task_id).update(
+            status=TxTaskStatus.SUBMITTED
+        )
+        TronTxTask.objects.filter(pk=waiting_task.pk).update(
+            expiration=int(time.time() * 1000) - 10_000
+        )
+        Chain.objects.filter(pk=self.chain.pk).update(latest_block_number=100)
+        self.chain.refresh_from_db()
+
+        def fake_tx_result(*, chain, tx_hash):
+            if tx_hash == "1" * 64:
+                return TronClientError("timeout")
+            return TxCheckResult(status=TxCheckStatus.SUCCEEDED, block_number=101)
+
+        lookup = get_adapter.return_value.tx_result
+        lookup.side_effect = fake_tx_result
+
+        dispatch_tron_chain_round(self.chain, time.monotonic() + 60)
+        self.assertEqual(lookup.call_count, 2)
+        broadcast.assert_called_once()
+        rebroadcast.assert_not_called()
+
+        failing_task.refresh_from_db()
+        waiting_task.refresh_from_db()
+        self.assertIsNotNone(failing_task.last_attempt_at)
+        self.assertIsNotNone(waiting_task.last_attempt_at)
+
+        # 下一轮派发时两个受阻任务处于退避期，不再重复打回执接口。
+        dispatch_tron_chain_round(self.chain, time.monotonic() + 60)
+        self.assertEqual(lookup.call_count, 2)
 
     @patch("tron.models.TronTxTask.broadcast")
     def test_broadcast_once_contains_node_errors(self, broadcast):

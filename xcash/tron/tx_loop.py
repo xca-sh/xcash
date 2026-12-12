@@ -297,6 +297,7 @@ def dispatch_tron_chain_round(chain: Chain, deadline: float) -> None:
     now_ms = int(time.time() * 1000)
     tasks = (
         TronTxTask.objects.select_related("base_task", "sender")
+        .prefetch_related("base_task__tx_hashes")
         .filter(
             Q(base_task__status=TxTaskStatus.QUEUED)
             | Q(base_task__status=TxTaskStatus.SUBMITTED, expiration__lte=now_ms),
@@ -309,6 +310,7 @@ def dispatch_tron_chain_round(chain: Chain, deadline: float) -> None:
         if index and deadline_passed(deadline):
             return
         task.chain = chain
+        task.base_task.chain = chain
         broadcast_once(task)
 
 
@@ -320,7 +322,18 @@ def broadcast_once(tx_task: TronTxTask) -> None:
         # 往往已经上链、只是还没被确认看到，此时重播等于对同一笔业务再发一次：白烧能量，
         # 且 gas 成本会按重播产生的新 hash 上报、首笔漏报。
         if tx_task.base_task.status in (TxTaskStatus.QUEUED, TxTaskStatus.SUBMITTED):
-            if process_tron_receipt_task(tx_task.base_task):
+            try:
+                handled = process_tron_receipt_task(tx_task.base_task)
+            except Exception:
+                # 回执查询异常后推进尝试时间进入派发退避，避免故障任务每轮占住队首饿死后续任务。
+                tx_task.record_broadcast_attempt()
+                raise
+            if handled:
+                if tx_task.base_task.status in (
+                    TxTaskStatus.QUEUED,
+                    TxTaskStatus.SUBMITTED,
+                ):
+                    tx_task.record_broadcast_attempt()
                 return
             # 回执检查可能已推进状态（如失败终局但未收口成功），按最新状态决定后续动作。
             tx_task.base_task.refresh_from_db(fields=["status"])

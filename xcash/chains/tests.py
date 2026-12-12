@@ -729,6 +729,101 @@ class TransferServiceCreateObservedTests(TestCase):
         enqueue_mock.assert_called_once()
 
     @patch("chains.service.TransferService.enqueue_processing")
+    def test_reorg_multi_event_tx_preserves_pending_and_refreshes_confirmed(
+        self, enqueue_mock
+    ):
+        from chains.service import TransferService
+
+        first_old = replace(self.payload, event_index=0, value=Decimal("1000000"))
+        second_old = replace(self.payload, event_index=1, value=Decimal("500000"))
+        first_row = TransferService.create_observed_transfer(
+            observed=first_old
+        ).transfer
+        second_row = TransferService.create_observed_transfer(
+            observed=second_old
+        ).transfer
+        # 模拟同一交易中一条 FULL 仍在确认中、另一条 QUICK 已确认。
+        Transfer.objects.filter(pk=second_row.pk).update(
+            status=TransferStatus.CONFIRMED,
+            confirm_mode=ConfirmMode.QUICK,
+        )
+
+        new_block_hash = "0x" + "bb" * 32
+        first_new = replace(first_old, block=101, block_hash=new_block_hash)
+        second_new = replace(second_old, block=101, block_hash=new_block_hash)
+
+        results = TransferService.create_observed_tx_transfers(
+            observed_list=[first_new, second_new]
+        )
+
+        self.assertFalse(any(r.conflict for r in results))
+        self.assertTrue(results[0].created)
+        self.assertFalse(results[1].created)
+        self.assertEqual(results[1].transfer.pk, second_row.pk)
+
+        rebuilt_first = Transfer.objects.get(
+            chain=self.chain, hash=self.payload.tx_hash, event_index=0
+        )
+        second_row.refresh_from_db()
+        self.assertNotEqual(rebuilt_first.pk, first_row.pk)
+        self.assertEqual(rebuilt_first.block_hash, new_block_hash)
+        self.assertEqual(second_row.block_hash, new_block_hash)
+        self.assertEqual(second_row.status, TransferStatus.CONFIRMED)
+
+        # 两条均已确认后再次重组，应同时刷新块位置且不互判冲突。
+        Transfer.objects.filter(pk=rebuilt_first.pk).update(
+            status=TransferStatus.CONFIRMED
+        )
+        third_block_hash = "0x" + "cc" * 32
+        results_confirmed = TransferService.create_observed_tx_transfers(
+            observed_list=[
+                replace(first_new, block=102, block_hash=third_block_hash),
+                replace(second_new, block=102, block_hash=third_block_hash),
+            ]
+        )
+        self.assertFalse(any(r.conflict for r in results_confirmed))
+        self.assertEqual(
+            list(
+                Transfer.objects.filter(chain=self.chain, hash=self.payload.tx_hash)
+                .order_by("event_index")
+                .values_list("block_hash", flat=True)
+            ),
+            [third_block_hash, third_block_hash],
+        )
+
+    def test_reorg_multi_event_tx_rolls_back_all_changes_when_enqueue_fails(self):
+        from django.db import OperationalError
+
+        from chains.service import TransferService
+
+        original = replace(self.payload, event_index=1)
+        with patch("chains.service.TransferService.enqueue_processing"):
+            old_row = TransferService.create_observed_transfer(
+                observed=original
+            ).transfer
+
+        new_block_hash = "0x" + "bb" * 32
+        new_events = [
+            replace(original, block=101, block_hash=new_block_hash, event_index=0),
+            replace(original, block=101, block_hash=new_block_hash, event_index=2),
+        ]
+        with (
+            patch(
+                "chains.service.TransferService.enqueue_processing",
+                side_effect=[None, OperationalError("db connection lost")],
+            ),
+            self.assertRaises(OperationalError),
+        ):
+            TransferService.create_observed_tx_transfers(observed_list=new_events)
+
+        # 中途失败必须整体回滚：旧记录未被提前删除，也不留半落库记录。
+        rows = list(
+            Transfer.objects.filter(chain=self.chain, hash=self.payload.tx_hash)
+        )
+        self.assertEqual([row.pk for row in rows], [old_row.pk])
+        self.assertEqual(rows[0].block_hash, original.block_hash)
+
+    @patch("chains.service.TransferService.enqueue_processing")
     def test_same_tx_same_event_index_is_idempotent(self, enqueue_mock):
         from chains.service import ObservedTransferPayload
         from chains.service import TransferService
@@ -2121,6 +2216,16 @@ class TransferProcessQuickConfirmDispatchTests(TestCase):
 
         transfer.confirm()
         stale.drop()
+
+        transfer.refresh_from_db()
+        self.assertEqual(transfer.status, TransferStatus.CONFIRMING)
+
+        # 即便 block_hash 未变，block 高度被并发刷新后也不能用旧实例确认或删除。
+        stale_height = Transfer.objects.get(pk=transfer.pk)
+        Transfer.objects.filter(pk=transfer.pk).update(block=transfer.block + 5)
+
+        transfer.confirm()
+        stale_height.drop()
 
         transfer.refresh_from_db()
         self.assertEqual(transfer.status, TransferStatus.CONFIRMING)

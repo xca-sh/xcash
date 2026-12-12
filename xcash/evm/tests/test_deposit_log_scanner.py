@@ -199,6 +199,149 @@ class EvmLogScannerTests(TestCase):
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 200)
 
+    def test_reorg_multi_event_native_and_erc20_tx_keeps_pending_and_confirmed(self):
+        tx_hash = bytes.fromhex("34" * 32)
+        erc20_old = dict(self._erc20_log(), transactionHash=tx_hash, logIndex=4)
+        native_old = dict(self._native_log(), transactionHash=tx_hash, logIndex=5)
+        rpc = Mock()
+        rpc.get_block_timestamp.return_value = 1_700_000_000
+        rpc.get_transaction_receipt.return_value = {
+            "status": 1,
+            "blockHash": erc20_old["blockHash"],
+            "transactionHash": tx_hash,
+            "logs": [erc20_old, native_old],
+        }
+        # _fetch_logs 先拉原生币再拉 ERC20，因此日志顺序天然可能与 event_index 相反。
+        EvmLogScanner._process_logs(
+            chain=self.chain,
+            logs=[native_old, erc20_old],
+            rpc_client=rpc,
+            token_registry={self.token_on_chain.address: self.token_on_chain},
+        )
+        erc20_transfer = Transfer.objects.get(hash=Web3.to_hex(tx_hash), event_index=0)
+        native_transfer = Transfer.objects.get(hash=Web3.to_hex(tx_hash), event_index=1)
+        Transfer.objects.filter(pk=erc20_transfer.pk).update(
+            status=TransferStatus.CONFIRMED
+        )
+
+        new_block_hash = "0x" + "ee" * 32
+        erc20_new = dict(erc20_old, blockNumber=100, blockHash=new_block_hash)
+        native_new = dict(native_old, blockNumber=100, blockHash=new_block_hash)
+        rpc.get_transaction_receipt.return_value = {
+            "status": 1,
+            "blockHash": new_block_hash,
+            "transactionHash": tx_hash,
+            "logs": [erc20_new, native_new],
+        }
+        EvmLogScanner._process_logs(
+            chain=self.chain,
+            logs=[native_new, erc20_new],
+            rpc_client=rpc,
+            token_registry={self.token_on_chain.address: self.token_on_chain},
+        )
+
+        rows = list(
+            Transfer.objects.filter(hash=Web3.to_hex(tx_hash)).order_by("event_index")
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0].pk, erc20_transfer.pk)
+        self.assertEqual(rows[0].status, TransferStatus.CONFIRMED)
+        self.assertEqual(rows[0].block_hash, new_block_hash)
+        self.assertNotEqual(rows[1].pk, native_transfer.pk)
+        self.assertEqual(rows[1].status, TransferStatus.CONFIRMING)
+        self.assertEqual(rows[1].block_hash, new_block_hash)
+
+    @patch.object(Chain, "w3", new_callable=PropertyMock)
+    def test_replay_receipt_mid_failure_keeps_original_transfer_for_retry(self, w3):
+        from django.db import OperationalError
+
+        self.chain.reset_scan_cursor(200)
+        Chain.objects.filter(pk=self.chain.pk).update(latest_block_number=201)
+        old = self._erc20_log()
+        old_transfer = self.observe_log(old)
+
+        new_block_hash = "0x" + "ff" * 32
+        first_new = dict(old, blockHash=new_block_hash, blockNumber=100, logIndex=4)
+        second_new = dict(
+            self._native_log(),
+            transactionHash=old["transactionHash"],
+            blockHash=new_block_hash,
+            blockNumber=100,
+            logIndex=5,
+        )
+        receipt = dict(
+            first_new,
+            status=1,
+            logs=[dict(first_new, topics=[], logIndex=3), first_new, second_new],
+        )
+        eth = w3.return_value.eth
+        eth.get_block.return_value = {
+            "hash": new_block_hash,
+            "timestamp": 1_700_000_100,
+        }
+        eth.get_transaction_receipt.return_value = receipt
+
+        with (
+            patch(
+                "chains.service.TransferService.enqueue_processing",
+                side_effect=[None, OperationalError("transient db error")],
+            ),
+            self.assertRaises(OperationalError),
+        ):
+            confirm_transfer(Mock(), transfer_id=old_transfer.pk)
+
+        # 重放中途失败时原 Transfer 必须保留，重试确认才能再次完整重放。
+        self.assertTrue(Transfer.objects.filter(pk=old_transfer.pk).exists())
+        self.assertEqual(Transfer.objects.filter(hash=old_transfer.hash).count(), 1)
+
+        with patch("chains.service.TransferService.enqueue_processing") as enqueue_mock:
+            confirm_transfer(Mock(), transfer_id=old_transfer.pk)
+
+        self.assertEqual(enqueue_mock.call_count, 2)
+        self.assertFalse(Transfer.objects.filter(pk=old_transfer.pk).exists())
+        self.assertEqual(
+            list(
+                Transfer.objects.filter(hash=old_transfer.hash)
+                .order_by("event_index")
+                .values_list("event_index", flat=True)
+            ),
+            [1, 2],
+        )
+
+    @patch.object(Chain, "w3", new_callable=PropertyMock)
+    def test_malformed_native_log_and_uppercase_same_block_hash_are_handled(self, w3):
+        Chain.objects.filter(pk=self.chain.pk).update(latest_block_number=200)
+        eth = w3.return_value.eth
+        original = self._native_log()
+        transfer = self.observe_log(original)
+
+        # 同块但库内 block_hash 含大写字符时，仍必须识别为同块不一致，不能误删转账。
+        Transfer.objects.filter(pk=transfer.pk).update(
+            block_hash="0x" + "11" * 16 + "AA" * 16
+        )
+        same_block_hash = "0x" + "11" * 16 + "aa" * 16
+        empty_data_log = dict(original, blockHash=same_block_hash, data="0x")
+        eth.get_block.return_value = {"hash": same_block_hash}
+        eth.get_transaction_receipt.return_value = dict(
+            empty_data_log, status=1, logs=[empty_data_log]
+        )
+        with self.assertRaisesMessage(RuntimeError, "same block"):
+            confirm_transfer(Mock(), transfer_id=transfer.pk)
+        self.assertTrue(Transfer.objects.filter(pk=transfer.pk).exists())
+
+        # 重组到新块且同序号变为 data="0x" 的异常原生主题日志时，应按 EVENT_MISSING 丢弃而非 ValueError。
+        new_block_hash = "0x" + "ff" * 32
+        moved_empty_log = dict(original, blockHash=new_block_hash, data="0x")
+        eth.get_block.return_value = {
+            "hash": new_block_hash,
+            "timestamp": 1_700_000_100,
+        }
+        eth.get_transaction_receipt.return_value = dict(
+            moved_empty_log, status=1, logs=[moved_empty_log]
+        )
+        confirm_transfer(Mock(), transfer_id=transfer.pk)
+        self.assertFalse(Transfer.objects.filter(pk=transfer.pk).exists())
+
     def test_paused_scanner_updates_head_without_scanning_logs(self):
         self.chain.reset_scan_cursor(80)
         self.chain.scan_enabled = False

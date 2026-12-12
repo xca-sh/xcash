@@ -406,13 +406,17 @@ class EvmObservedTransferProcessor:
             # 重放时复用已核验过的主链回执，避免再次请求落到不同分叉的节点。
             receipt_cache[required_hash(receipt["transactionHash"])] = receipt
 
+        # 先完成全部日志的回执核验与时间戳拉取，再按 (tx_hash, block_hash) 整笔交易原子落库：
+        # 既保证多事件交易重组时不会互相误判冲突或误删未确认入账，也避免前序日志落库
+        # 提前删掉旧记录后，后续日志因 RPC/DB 异常失败导致重放无法重试。
+        observed_by_tx: dict[tuple[str, str], list[ObservedTransferPayload]] = {}
         for log in logs:
-            receipt = cls.receipt_for_log(
+            tx_receipt = cls.receipt_for_log(
                 log=log,
                 rpc_client=rpc_client,
                 receipt_cache=receipt_cache,
             )
-            if receipt is None:
+            if tx_receipt is None:
                 raise EvmScannerRpcError(
                     "EVM 入账日志 receipt 暂不可见，中断本轮扫描以保住游标: "
                     f"chain={chain.code} tx_hash={log.tx_hash}"
@@ -422,20 +426,20 @@ class EvmObservedTransferProcessor:
             # 更不能据此替换库里已有的同交易入账。
             if (
                 (
-                    "blockHash" in receipt
-                    and prefixed_hex(receipt["blockHash"]) != log.block_hash
+                    "blockHash" in tx_receipt
+                    and prefixed_hex(tx_receipt["blockHash"]) != log.block_hash
                 )
                 or (
-                    "transactionHash" in receipt
-                    and prefixed_hex(receipt["transactionHash"]) != log.tx_hash
+                    "transactionHash" in tx_receipt
+                    and prefixed_hex(tx_receipt["transactionHash"]) != log.tx_hash
                 )
-                or receipt.get("status", 1) != 1
+                or tx_receipt.get("status", 1) != 1
             ):
                 raise EvmScannerRpcError(
                     f"EVM 入账日志与交易回执不一致: chain={chain.code} tx_hash={log.tx_hash}"
                 )
             event_index = cls.receipt_event_index_for_log(
-                receipt=receipt,
+                receipt=tx_receipt,
                 block_log_index=log.block_log_index,
             )
             if event_index is None:
@@ -470,13 +474,21 @@ class EvmObservedTransferProcessor:
                 block_hash=log.block_hash,
                 source="evm-scan",
             )
+            observed_by_tx.setdefault((log.tx_hash, log.block_hash), []).append(
+                observed
+            )
+
+        for tx_events in observed_by_tx.values():
             # 落库失败一律上抛，中断本轮、游标停在本段之前，由下一轮重扫幂等恢复。
             # 不能按异常类型挑出"可跳过"的单条事件：入队业务处理与落库同一事务，
             # Procrastinate 会把死锁、连接中断等暂时性 DB 故障改包成非 django.db.Error
             # 的 ConnectorException，按类型放行就会回滚 Transfer 后照常推进游标，
             # 把真实入账永久丢弃。确定性脏数据（值超界 DataError、唯一键冲突
-            # IntegrityError）已在 create_observed_transfer 内部用 savepoint 消化。
-            TransferService.create_observed_transfer(observed=observed)
+            # IntegrityError）已在 create_observed_tx_transfers 内部用 savepoint 消化。
+            if len(tx_events) == 1:
+                TransferService.create_observed_transfer(observed=tx_events[0])
+            else:
+                TransferService.create_observed_tx_transfers(observed_list=tx_events)
 
     @staticmethod
     def receipt_for_log(

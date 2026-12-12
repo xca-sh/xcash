@@ -160,9 +160,7 @@ class EvmTxTask(UndeletableModel):
         中断。再次执行时不能盲目重发或让 nonce too low 卡住队列，应先用历史
         hash 观察链上事实，再回到统一 poller/业务管线。
         """
-        self.base_task = TxTask.objects.only("status", "tx_hash").get(
-            pk=self.base_task_id
-        )
+        self.base_task = TxTask.objects.get(pk=self.base_task_id)
         if self.base_task.status != TxTaskStatus.QUEUED:
             return False
 

@@ -20,7 +20,10 @@ def matches_transfer_log(
     address = str(log.get("address") or "")
     if not address:
         return False
-    if checksum_address(address) != checksum_address(token):
+    try:
+        if checksum_address(address) != checksum_address(token):
+            return False
+    except ValueError:
         return False
 
     topics = list(log.get("topics") or [])
@@ -29,14 +32,17 @@ def matches_transfer_log(
     if hex_lower(topics[0]) != ERC20_TRANSFER_TOPIC0.removeprefix("0x").lower():
         return False
 
-    log_from = topic_to_address(topics[1])
-    log_to = topic_to_address(topics[2])
+    raw_data = hex_lower(log.get("data", "0x0"))
+    if not raw_data:
+        return False
+    try:
+        log_from = topic_to_address(topics[1])
+        log_to = topic_to_address(topics[2])
+        log_value = Decimal(int(raw_data, 16))
+    except ValueError:
+        return False
     if log_from != checksum_address(from_address):
         return False
     if log_to != checksum_address(to_address):
         return False
-
-    raw_data = hex_lower(log.get("data", "0x0"))
-    if not raw_data:
-        return False
-    return Decimal(int(raw_data, 16)) == value
+    return log_value == value

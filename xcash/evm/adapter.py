@@ -126,16 +126,17 @@ class EvmAdapter(AdapterInterface):
                 raise RuntimeError("EVM receipt transaction hash mismatch")
             if not EvmTaskPoller.receipt_is_canonical(chain=chain, receipt=receipt):
                 raise RuntimeError("EVM receipt is not canonical")
-            if status == 1 and not cls.matches_transfer_event(
-                transfer, receipt["logs"]
-            ):
-                if result_meta["block_hash"] == transfer.block_hash:
+            logs = receipt.get("logs")
+            if not isinstance(logs, list):
+                raise RuntimeError("EVM receipt logs missing or invalid")
+            if status == 1 and not cls.matches_transfer_event(transfer, logs):
+                if result_meta["block_hash"] == prefixed_hex(transfer.block_hash):
                     raise RuntimeError(
                         "EVM receipt disagrees with observed log in same block"
                     )
                 # 确认任务可能先于扫描器发现重组，此时新块甚至已经超出回放窗口。
                 # 先按正常收款规则处理新日志；失败抛给确认重试，不提前释放旧记录。
-                if receipt["logs"]:
+                if logs:
                     EvmLogScanner.replay_receipt(chain=chain, receipt=receipt)
                 return TxCheckResult(status=TxCheckStatus.EVENT_MISSING, **result_meta)
         if status == 1:
@@ -168,14 +169,25 @@ class EvmAdapter(AdapterInterface):
                     to_address=transfer.to_address,
                     value=transfer.value,
                 )
-            topics = log["topics"]
-            return (
-                len(topics) == 2
-                and prefixed_hex(topics[0]) == XCASH_NATIVE_RECEIVED_TOPIC0.lower()
-                and checksum_address(log["address"]) == transfer.to_address
-                and topic_to_address(topics[1]) == transfer.from_address
-                and int(hex_lower(log["data"]), 16) == transfer.value
-            )
+            topics = list(log.get("topics") or [])
+            if (
+                len(topics) != 2
+                or prefixed_hex(topics[0]) != XCASH_NATIVE_RECEIVED_TOPIC0.lower()
+            ):
+                return False
+            raw_data = hex_lower(log.get("data", ""))
+            if not raw_data:
+                return False
+            try:
+                return (
+                    checksum_address(str(log.get("address") or ""))
+                    == checksum_address(transfer.to_address)
+                    and topic_to_address(topics[1])
+                    == checksum_address(transfer.from_address)
+                    and int(raw_data, 16) == transfer.value
+                )
+            except ValueError:
+                return False
 
         return sum(matches(log) for log in candidates) == 1
 

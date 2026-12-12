@@ -9,6 +9,8 @@ from chains.adapters import TX_MISSING
 from chains.adapters import AdapterInterface
 from chains.adapters import TxCheckResult
 from chains.adapters import TxCheckStatus
+from chains.models import Transfer
+from common.fields import is_valid_tron_256bit_hex_string
 from common.tron_codec import TronAddressCodec
 
 
@@ -90,6 +92,22 @@ class TronAdapter(AdapterInterface):
             )
         return int(str(constant_result[0]), 16)
 
+    @staticmethod
+    def is_orphaned(transfer: Transfer) -> bool:
+        # 原固化块仍在主链上时，即使节点暂时查不到回执，也不能撤销这笔入账。
+        current = (
+            TronHttpClient(chain=transfer.chain)
+            .get_solid_block_id(block_number=transfer.block)
+            .strip()
+            .lower()
+        )
+        original = str(transfer.block_hash or "").strip().lower()
+        if not is_valid_tron_256bit_hex_string(
+            current
+        ) or not is_valid_tron_256bit_hex_string(original):
+            raise ValueError("invalid Tron block hash")
+        return current != original
+
     def tx_result(self, chain, tx_hash: str) -> TxCheckResult | Exception:
         try:
             client = TronHttpClient(chain=chain)
@@ -104,7 +122,8 @@ class TronAdapter(AdapterInterface):
         if (
             not isinstance(payload, dict)
             or "Error" in payload
-            or payload.get("id") != tx_hash
+            or not isinstance(payload.get("id"), str)
+            or payload["id"].strip().lower() != tx_hash.strip().lower()
         ):
             return TronClientError("invalid Tron transaction info")
 
@@ -135,7 +154,7 @@ class TronAdapter(AdapterInterface):
                 block_number=block_number,
                 block_hash=block_hash,
             )
-        if result:
+        if isinstance(result, str) and result:
             return TxCheckResult(
                 status=TxCheckStatus.FAILED,
                 block_number=block_number,
