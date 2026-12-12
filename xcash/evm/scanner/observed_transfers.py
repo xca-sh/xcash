@@ -64,6 +64,7 @@ class EvmObservedTransferProcessor:
         token_registry: dict[str, CryptoOnChain],
         owned_addresses: frozenset[str],
         internal_sender_addresses: frozenset[str],
+        receipt: dict | None = None,
     ) -> None:
         """解析外部入账日志并幂等落库。"""
         candidate_logs = [
@@ -100,6 +101,7 @@ class EvmObservedTransferProcessor:
             logs=parsed_logs,
             rpc_client=rpc_client,
             timestamp_cache=timestamp_cache,
+            receipt=receipt,
         )
 
     @classmethod
@@ -378,6 +380,7 @@ class EvmObservedTransferProcessor:
         logs: list[ParsedEvmTransferLog],
         rpc_client: EvmScannerRpcClient,
         timestamp_cache: dict[int, int],
+        receipt: dict | None = None,
     ) -> None:
         """逐条外部入账事件幂等落库。
 
@@ -399,6 +402,9 @@ class EvmObservedTransferProcessor:
         调用处的说明）。
         """
         receipt_cache: dict[str, dict[str, Any] | None] = {}
+        if receipt is not None:
+            # 重放时复用已核验过的主链回执，避免再次请求落到不同分叉的节点。
+            receipt_cache[required_hash(receipt["transactionHash"])] = receipt
 
         for log in logs:
             receipt = cls.receipt_for_log(
@@ -412,6 +418,22 @@ class EvmObservedTransferProcessor:
                     f"chain={chain.code} tx_hash={log.tx_hash}"
                 )
 
+            # getLogs 和 receipt 可能来自不同分叉。此时区块级 logIndex 不能用于定位，
+            # 更不能据此替换库里已有的同交易入账。
+            if (
+                (
+                    "blockHash" in receipt
+                    and prefixed_hex(receipt["blockHash"]) != log.block_hash
+                )
+                or (
+                    "transactionHash" in receipt
+                    and prefixed_hex(receipt["transactionHash"]) != log.tx_hash
+                )
+                or receipt.get("status", 1) != 1
+            ):
+                raise EvmScannerRpcError(
+                    f"EVM 入账日志与交易回执不一致: chain={chain.code} tx_hash={log.tx_hash}"
+                )
             event_index = cls.receipt_event_index_for_log(
                 receipt=receipt,
                 block_log_index=log.block_log_index,

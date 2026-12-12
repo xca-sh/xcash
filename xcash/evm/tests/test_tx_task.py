@@ -1088,9 +1088,16 @@ class EvmTxTaskTests(TestCase):
             "hash": "0x" + ("cc" if number == 100 else "bb") * 32
         }
 
-        status, tx_hash, receipt, observed = EvmTaskPoller._find_receipt_across_hashes(
-            evm_task=tx_task
+        loaded = (
+            EvmTxTask.objects.select_related("base_task")
+            .prefetch_related("base_task__tx_hashes")
+            .get(pk=tx_task.pk)
         )
+        loaded.chain = chain
+        with self.assertNumQueries(0):
+            status, tx_hash, receipt, observed = (
+                EvmTaskPoller._find_receipt_across_hashes(evm_task=loaded)
+            )
 
         self.assertEqual(status, TxCheckStatus.FAILED)
         self.assertEqual(tx_hash, historical_hash)

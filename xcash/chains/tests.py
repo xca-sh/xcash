@@ -1,8 +1,10 @@
 import time
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock
+from unittest.mock import PropertyMock
 from unittest.mock import patch
 
 from django.contrib.admin.sites import AdminSite
@@ -690,6 +692,41 @@ class TransferServiceCreateObservedTests(TestCase):
             2,
         )
         self.assertEqual(enqueue_mock.call_count, 2)
+
+    @patch("chains.service.TransferService.enqueue_processing")
+    def test_reorg_replaces_pending_event_when_index_moves(self, enqueue_mock):
+        from chains.service import TransferService
+
+        original = replace(self.payload, event_index=0)
+        moved = replace(original, block_hash="0x" + "bb" * 32, event_index=1)
+        TransferService.create_observed_transfer(observed=original)
+        replacement = TransferService.create_observed_transfer(observed=moved)
+
+        self.assertTrue(replacement.created)
+        self.assertEqual(Transfer.objects.get(hash=original.tx_hash).event_index, 1)
+        self.assertEqual(enqueue_mock.call_count, 2)
+
+    @patch("chains.service.TransferService.enqueue_processing")
+    def test_reorg_cannot_replace_or_duplicate_confirmed_event(self, enqueue_mock):
+        from chains.service import TransferService
+
+        original = replace(self.payload, event_index=0)
+        first = TransferService.create_observed_transfer(observed=original).transfer
+        Transfer.objects.filter(pk=first.pk).update(
+            status=TransferStatus.CONFIRMED, confirm_mode=ConfirmMode.QUICK
+        )
+        new_block = replace(original, block_hash="0x" + "bb" * 32)
+        for changed in (
+            replace(new_block, event_index=1),
+            replace(new_block, value=99),
+        ):
+            with self.subTest(event_index=changed.event_index):
+                result = TransferService.create_observed_transfer(observed=changed)
+                self.assertTrue(result.conflict)
+        self.assertEqual(
+            Transfer.objects.get(hash=original.tx_hash).block_hash, original.block_hash
+        )
+        enqueue_mock.assert_called_once()
 
     @patch("chains.service.TransferService.enqueue_processing")
     def test_same_tx_same_event_index_is_idempotent(self, enqueue_mock):
@@ -2077,6 +2114,17 @@ class TransferProcessQuickConfirmDispatchTests(TestCase):
         self.assertEqual(transfer.status, TransferStatus.CONFIRMED)
         self.assertTrue(locked_transfer_row(queries))
 
+    def test_stale_block_check_cannot_confirm_or_drop_a_relocated_transfer(self):
+        transfer = self.create_quick_transfer()
+        stale = Transfer.objects.get(pk=transfer.pk)
+        Transfer.objects.filter(pk=transfer.pk).update(block_hash="0x" + "ee" * 32)
+
+        transfer.confirm()
+        stale.drop()
+
+        transfer.refresh_from_db()
+        self.assertEqual(transfer.status, TransferStatus.CONFIRMING)
+
     def test_drop_on_already_deleted_transfer_is_noop(self):
         transfer = self.create_quick_transfer()
         Transfer.objects.filter(pk=transfer.pk).delete()
@@ -2114,12 +2162,36 @@ class ConfirmTransferMissingReceiptTests(TestCase):
         from chains.tasks import confirm_transfer
 
         adapter = Mock()
-        adapter.tx_result.return_value = result
+        adapter.transfer_result.return_value = result
         with patch("chains.tasks.AdapterFactory.get_adapter", return_value=adapter):
             confirm_transfer(
                 SimpleNamespace(job=SimpleNamespace(attempts=attempts)),
                 transfer_id=self.transfer.pk,
             )
+
+    def test_full_confirmation_rechecks_depth_even_when_dispatched_directly(self):
+        result = TxCheckResult(
+            status=TxCheckStatus.SUCCEEDED, block_number=self.transfer.block
+        )
+        required_head = self.transfer.block + self.chain.confirm_block_count
+        Chain.objects.filter(pk=self.chain.pk).update(
+            latest_block_number=required_head - 1
+        )
+        self.confirm_with_result(result)
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, TransferStatus.CONFIRMING)
+        Chain.objects.filter(pk=self.chain.pk).update(latest_block_number=required_head)
+        self.confirm_with_result(result)
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, TransferStatus.CONFIRMED)
+
+    def test_quick_confirmation_does_not_wait_for_full_depth(self):
+        Transfer.objects.filter(pk=self.transfer.pk).update(
+            confirm_mode=ConfirmMode.QUICK
+        )
+        self.confirm_with_result(TxCheckResult(status=TxCheckStatus.SUCCEEDED))
+        self.transfer.refresh_from_db()
+        self.assertEqual(self.transfer.status, TransferStatus.CONFIRMED)
 
     def test_missing_receipt_before_final_attempt_is_retried(self):
         from chains.tasks import CONFIRM_TRANSFER_RETRY
@@ -2368,14 +2440,26 @@ class ReapStaleConfirmingTransfersTests(TestCase):
 
         with patch("chains.tasks.AdapterFactory.get_adapter") as get_adapter:
             get_adapter.return_value.tx_result.return_value = tx_result
+            get_adapter.return_value.is_orphaned.return_value = True
             return reap_stale_confirming_transfers()
 
-    def test_reaps_stale_transfer_when_chain_fact_is_missing(self):
+    @patch.object(Chain, "w3", new_callable=PropertyMock)
+    def test_missing_receipt_only_reaps_when_original_block_was_replaced(self, w3):
+        from chains.tasks import reap_stale_confirming_transfers
+
         transfer = self.make_confirming_transfer(suffix="1a")
-
-        reaped = self.reap_with_tx_result(TxCheckResult(status=TxCheckStatus.MISSING))
-
-        self.assertEqual(reaped, 1)
+        eth = w3.return_value.eth
+        eth.get_transaction_receipt.return_value = None
+        eth.get_block.side_effect = [
+            {"hash": transfer.block_hash},
+            RuntimeError("timeout"),
+            {},
+            {"hash": "0x" + "bb" * 32},
+        ]
+        for _ in range(3):
+            self.assertEqual(reap_stale_confirming_transfers(), 0)
+            self.assertTrue(Transfer.objects.filter(pk=transfer.pk).exists())
+        self.assertEqual(reap_stale_confirming_transfers(), 1)
         self.assertFalse(Transfer.objects.filter(pk=transfer.pk).exists())
 
     def test_keeps_stale_transfer_and_redispatches_confirm_when_succeeded(self):

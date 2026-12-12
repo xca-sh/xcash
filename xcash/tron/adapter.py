@@ -94,14 +94,24 @@ class TronAdapter(AdapterInterface):
         try:
             client = TronHttpClient(chain=chain)
             payload = client.get_transaction_info_by_id(tx_hash)
-        except TronClientError as exc:
+        except (TronClientError, ValueError) as exc:
             return exc
 
-        if not payload or payload.get("id") != tx_hash:
+        # 固化节点用空对象表示未查到交易。HTTP 200 也可能携带错误或不完整的回执，
+        # 不能用这些响应判定交易消失或允许重签。
+        if payload == {}:
             return TX_MISSING
+        if (
+            not isinstance(payload, dict)
+            or "Error" in payload
+            or payload.get("id") != tx_hash
+        ):
+            return TronClientError("invalid Tron transaction info")
 
-        receipt = payload.get("receipt") or {}
+        receipt = payload.get("receipt", {})
         block_number = self.receipt_block_number(payload)
+        if not isinstance(receipt, dict) or block_number is None:
+            return TronClientError("incomplete Tron transaction info")
         block_hash = self.receipt_block_hash(
             client=client,
             block_number=block_number,
@@ -120,8 +130,6 @@ class TronAdapter(AdapterInterface):
         result = receipt.get("result")
         # 原生 TRX TransferContract 成功回执可能没有 result；tx 已入块即视为成功。
         if result in (None, "", "SUCCESS"):
-            if block_number is None:
-                return TX_MISSING
             return TxCheckResult(
                 status=TxCheckStatus.SUCCEEDED,
                 block_number=block_number,
@@ -133,7 +141,7 @@ class TronAdapter(AdapterInterface):
                 block_number=block_number,
                 block_hash=block_hash,
             )
-        return TX_MISSING
+        return TronClientError("invalid Tron receipt result")
 
     @staticmethod
     def receipt_block_number(payload: dict) -> int | None:

@@ -10,9 +10,20 @@ from chains.adapters import AdapterInterface
 from chains.adapters import TxCheckResult
 from chains.adapters import TxCheckStatus
 from chains.models import Chain
+from chains.models import Transfer
 from chains.types import AddressStr
+from chains.vault_slots import is_chain_native_crypto
+from common.fields import is_valid_evm_256bit_hex_string
 from currencies.models import Crypto
+from evm.hexutil import checksum_address
+from evm.hexutil import hex_lower
 from evm.hexutil import prefixed_hex
+from evm.hexutil import required_hash
+from evm.hexutil import topic_to_address
+from evm.internal_tx.log_utils import matches_transfer_log
+from evm.poller import EvmTaskPoller
+from evm.scanner.constants import XCASH_NATIVE_RECEIVED_TOPIC0
+from evm.scanner.logs import EvmLogScanner
 
 
 class EvmAdapter(AdapterInterface):
@@ -69,6 +80,28 @@ class EvmAdapter(AdapterInterface):
     @classmethod
     def tx_result(cls, chain: Chain, tx_hash: str) -> TxCheckResult | Exception:
         """查询交易哈希的链上状态，返回交易检查结果或异常。"""
+        return cls.check_receipt(chain, tx_hash)
+
+    @classmethod
+    def transfer_result(cls, transfer: Transfer) -> TxCheckResult | Exception:
+        return cls.check_receipt(transfer.chain, transfer.hash, transfer=transfer)
+
+    @staticmethod
+    def is_orphaned(transfer: Transfer) -> bool:
+        # 原块仍在主链上时，即使节点暂时查不到回执，也不能撤销这笔入账。
+        block = transfer.chain.w3.eth.get_block(transfer.block)
+        current = required_hash(block.get("hash"))
+        original = required_hash(transfer.block_hash)
+        if not is_valid_evm_256bit_hex_string(
+            current
+        ) or not is_valid_evm_256bit_hex_string(original):
+            raise ValueError("invalid EVM block hash")
+        return current != original
+
+    @classmethod
+    def check_receipt(
+        cls, chain: Chain, tx_hash: str, *, transfer: Transfer | None = None
+    ) -> TxCheckResult | Exception:
         try:
             receipt = chain.w3.eth.get_transaction_receipt(tx_hash)  # noqa: SLF001
         except TransactionNotFound:
@@ -87,6 +120,24 @@ class EvmAdapter(AdapterInterface):
             "block_number": cls._receipt_block_number(receipt),
             "block_hash": prefixed_hex(receipt.get("blockHash")),
         }
+        if transfer is not None:
+            # 同一交易在重组后可能产生完全不同的日志。旧分叉上的成功或失败都不能终局。
+            if required_hash(receipt.get("transactionHash")) != required_hash(tx_hash):
+                raise RuntimeError("EVM receipt transaction hash mismatch")
+            if not EvmTaskPoller.receipt_is_canonical(chain=chain, receipt=receipt):
+                raise RuntimeError("EVM receipt is not canonical")
+            if status == 1 and not cls.matches_transfer_event(
+                transfer, receipt["logs"]
+            ):
+                if result_meta["block_hash"] == transfer.block_hash:
+                    raise RuntimeError(
+                        "EVM receipt disagrees with observed log in same block"
+                    )
+                # 确认任务可能先于扫描器发现重组，此时新块甚至已经超出回放窗口。
+                # 先按正常收款规则处理新日志；失败抛给确认重试，不提前释放旧记录。
+                if receipt["logs"]:
+                    EvmLogScanner.replay_receipt(chain=chain, receipt=receipt)
+                return TxCheckResult(status=TxCheckStatus.EVENT_MISSING, **result_meta)
         if status == 1:
             return TxCheckResult(status=TxCheckStatus.SUCCEEDED, **result_meta)
 
@@ -95,6 +146,38 @@ class EvmAdapter(AdapterInterface):
             return TxCheckResult(status=TxCheckStatus.FAILED, **result_meta)
 
         return RuntimeError("EVM receipt status missing or invalid")
+
+    @staticmethod
+    def matches_transfer_event(transfer: Transfer, logs: list) -> bool:
+        """只接受原交易内序号上的同一入账；旧数据无序号时必须能唯一匹配。"""
+        index = transfer.event_index
+        candidates = logs if index is None else logs[index : index + 1]
+        native = is_chain_native_crypto(chain=transfer.chain, crypto=transfer.crypto)
+        token = "" if native else transfer.crypto.address(transfer.chain)
+        if not native and not token:
+            raise RuntimeError("EVM token mapping missing")
+
+        def matches(log: dict) -> bool:
+            if log.get("removed"):
+                raise RuntimeError("EVM receipt contains a removed log")
+            if not native:
+                return matches_transfer_log(
+                    log,
+                    token=token,
+                    from_address=transfer.from_address,
+                    to_address=transfer.to_address,
+                    value=transfer.value,
+                )
+            topics = log["topics"]
+            return (
+                len(topics) == 2
+                and prefixed_hex(topics[0]) == XCASH_NATIVE_RECEIVED_TOPIC0.lower()
+                and checksum_address(log["address"]) == transfer.to_address
+                and topic_to_address(topics[1]) == transfer.from_address
+                and int(hex_lower(log["data"]), 16) == transfer.value
+            )
+
+        return sum(matches(log) for log in candidates) == 1
 
     @staticmethod
     def _to_checksum(address: AddressStr | str) -> ChecksumAddress:

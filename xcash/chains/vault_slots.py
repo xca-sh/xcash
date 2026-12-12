@@ -126,7 +126,7 @@ def ensure_deposit_address(
         salt=salt,
     )
     try:
-        slot, created = VaultSlot.objects.get_or_create(
+        slot, _ = VaultSlot.objects.get_or_create(
             chain=chain,
             project=project,
             usage=VaultSlotUsage.DEPOSIT,
@@ -146,13 +146,8 @@ def ensure_deposit_address(
             )
         except VaultSlot.DoesNotExist as not_exist_exc:
             raise exc from not_exist_exc
-    else:
-        if created:
-            enqueue_deploy_if_needed(
-                slot=slot,
-                chain=chain,
-                crypto=crypto,
-            )
+    # 并发时可能由代币请求先建槽位。是否要预部署取决于本次收款币种，入队按槽位去重。
+    enqueue_deploy_if_needed(slot=slot, chain=chain, crypto=crypto)
     return slot.address
 
 
@@ -197,7 +192,7 @@ def ensure_invoice_address(
         salt=salt,
     )
     try:
-        slot, created = VaultSlot.objects.get_or_create(
+        slot, _ = VaultSlot.objects.get_or_create(
             chain=chain,
             project=project,
             usage=VaultSlotUsage.INVOICE,
@@ -217,13 +212,8 @@ def ensure_invoice_address(
             )
         except VaultSlot.DoesNotExist as not_exist_exc:
             raise exc from not_exist_exc
-    else:
-        if created:
-            enqueue_deploy_if_needed(
-                slot=slot,
-                chain=chain,
-                crypto=crypto,
-            )
+    # 并发时可能由代币请求先建槽位。是否要预部署取决于本次收款币种，入队按槽位去重。
+    enqueue_deploy_if_needed(slot=slot, chain=chain, crypto=crypto)
     return slot.address
 
 

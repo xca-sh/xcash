@@ -54,8 +54,6 @@ class EvmLogScanner:
         if chain.type != ChainType.EVM:
             raise ValueError(f"仅支持 EVM 链扫描，当前链为 {chain.code}")
 
-        if not chain.scan_enabled:
-            return
         rpc_client = rpc_client or EvmScannerRpcClient(chain=chain)
         previous_latest_block = chain.latest_block_number
 
@@ -73,6 +71,10 @@ class EvmLogScanner:
                 chain=chain,
                 previous_latest_block=previous_latest_block,
             )
+
+            # 暂停只冻结日志扫描位点。已有转账及主动交易仍需要最新链高来判定确认深度。
+            if not chain.scan_enabled:
+                return
 
             token_registry = load_token_registry(chain=chain)
             scan_window = cls._compute_scan_window(
@@ -142,6 +144,17 @@ class EvmLogScanner:
         )
 
     @classmethod
+    def replay_receipt(cls, *, chain: Chain, receipt: dict) -> None:
+        """只重放发生重组的交易，沿用正常扫描的地址筛选、事件定位和幂等落库。"""
+        cls._process_logs(
+            chain=chain,
+            logs=receipt["logs"],
+            rpc_client=EvmScannerRpcClient(chain=chain),
+            token_registry=load_token_registry(chain=chain),
+            receipt=receipt,
+        )
+
+    @classmethod
     def _process_logs(
         cls,
         *,
@@ -149,6 +162,7 @@ class EvmLogScanner:
         logs: list[dict[str, Any]],
         rpc_client: EvmScannerRpcClient,
         token_registry: dict[str, CryptoOnChain],
+        receipt: dict | None = None,
     ) -> None:
         """把外部入账日志交给 Transfer 落库。
 
@@ -180,6 +194,7 @@ class EvmLogScanner:
             token_registry=token_registry,
             owned_addresses=owned_addresses,
             internal_sender_addresses=internal_sender_addresses,
+            receipt=receipt,
         )
 
     @classmethod

@@ -1,4 +1,5 @@
 from unittest.mock import Mock
+from unittest.mock import PropertyMock
 from unittest.mock import call
 from unittest.mock import patch
 
@@ -7,18 +8,22 @@ from django.test import TestCase
 from django.test import override_settings
 from web3 import Web3
 
+from chains.models import Chain
 from chains.models import Transfer
+from chains.models import TransferStatus
 from chains.models import TxHash
 from chains.models import TxTask
 from chains.models import TxTaskStatus
 from chains.models import TxTaskType
 from chains.models import VaultSlot
 from chains.models import VaultSlotUsage
+from chains.tasks import confirm_transfer
 from core.models import SYSTEM_SETTINGS_CACHE_KEY
 from currencies.models import CryptoOnChain
 from evm.scanner.constants import ERC20_TRANSFER_TOPIC0
 from evm.scanner.constants import XCASH_NATIVE_RECEIVED_TOPIC0
 from evm.scanner.logs import EvmLogScanner
+from evm.scanner.rpc import EvmScannerRpcError
 from evm.tests._fixtures import make_crypto
 from evm.tests._fixtures import make_evm_chain
 from evm.tests._fixtures import make_evm_system_address
@@ -98,6 +103,112 @@ class EvmLogScannerTests(TestCase):
             "logIndex": 4,
             "transactionHash": bytes.fromhex("23" * 32),
         }
+
+    def observe_log(self, log, *, receipt=None):
+        rpc = Mock()
+        rpc.get_block_timestamp.return_value = 1_700_000_000
+        rpc.get_transaction_receipt.return_value = receipt or {"logs": [log]}
+        EvmLogScanner._process_logs(
+            chain=self.chain,
+            logs=[log],
+            rpc_client=rpc,
+            token_registry={self.token_on_chain.address: self.token_on_chain},
+        )
+        return Transfer.objects.get(hash=Web3.to_hex(log["transactionHash"]))
+
+    def test_scanner_rejects_receipt_from_different_fork(self):
+        log = self._erc20_log()
+        with self.assertRaises(EvmScannerRpcError):
+            self.observe_log(
+                log, receipt={"blockHash": "0x" + "ff" * 32, "logs": [log]}
+            )
+        self.assertFalse(Transfer.objects.exists())
+
+    @patch.object(Chain, "w3", new_callable=PropertyMock)
+    def test_only_matching_canonical_native_and_token_events_confirm(self, w3):
+        Chain.objects.filter(pk=self.chain.pk).update(latest_block_number=200)
+        eth = w3.return_value.eth
+        for log in (self._native_log(), self._erc20_log()):
+            with self.subTest(address=log["address"]):
+                transfer = self.observe_log(log)
+                eth.get_transaction_receipt.return_value = dict(
+                    log, status=1, logs=[log]
+                )
+                eth.get_block.return_value = {"hash": "0x" + "ff" * 32}
+                with self.assertRaisesMessage(RuntimeError, "not canonical"):
+                    confirm_transfer(Mock(), transfer_id=transfer.pk)
+                transfer.refresh_from_db()
+                self.assertEqual(transfer.status, TransferStatus.CONFIRMING)
+                eth.get_block.return_value = {"hash": log["blockHash"]}
+                confirm_transfer(Mock(), transfer_id=transfer.pk)
+                transfer.refresh_from_db()
+                self.assertEqual(transfer.status, TransferStatus.CONFIRMED)
+
+    @patch.object(Chain, "w3", new_callable=PropertyMock)
+    def test_reorg_success_cannot_confirm_an_absent_or_changed_event(self, w3):
+        Chain.objects.filter(pk=self.chain.pk).update(latest_block_number=200)
+        eth = w3.return_value.eth
+        new_hash = "0x" + "ff" * 32
+        eth.get_block.return_value = {"hash": new_hash, "timestamp": 1_700_000_100}
+        original = self._erc20_log()
+        log = dict(original, blockHash=new_hash)
+        topic, payer, recipient = log["topics"]
+        other = self._address_topic(self.vault.address)
+        for logs in (
+            [],
+            [dict(log, data=hex(3 * 10**18))],
+            [dict(log, address=self.vault.address)],
+            [dict(log, topics=[topic, other, recipient])],
+            [dict(log, topics=[topic, payer, other])],
+        ):
+            with self.subTest(logs=logs):
+                transfer = self.observe_log(original)
+                eth.get_transaction_receipt.return_value = dict(
+                    log, status=1, logs=logs
+                )
+                confirm_transfer(Mock(), transfer_id=transfer.pk)
+                self.assertFalse(Transfer.objects.filter(pk=transfer.pk).exists())
+
+    @patch.object(Chain, "w3", new_callable=PropertyMock)
+    def test_confirmation_replays_moved_event_beyond_scan_window_once(self, w3):
+        self.chain.reset_scan_cursor(200)
+        Chain.objects.filter(pk=self.chain.pk).update(latest_block_number=201)
+        old = self._erc20_log()
+        transfer = self.observe_log(old)
+        moved = dict(old, blockHash="0x" + "ff" * 32, blockNumber=100, logIndex=5)
+        eth = w3.return_value.eth
+        eth.get_block.return_value = {
+            "hash": moved["blockHash"],
+            "timestamp": 1_700_000_100,
+        }
+        receipt = dict(
+            moved, status=1, logs=[dict(moved, topics=[], logIndex=4), moved]
+        )
+        eth.get_transaction_receipt.return_value = receipt
+
+        confirm_transfer(Mock(), transfer_id=transfer.pk)
+        eth.get_transaction_receipt.assert_called_once_with(transfer.hash)
+        replacement = Transfer.objects.get(hash=transfer.hash)
+        self.assertNotEqual(replacement.pk, transfer.pk)
+        self.assertEqual((replacement.block, replacement.event_index), (100, 1))
+        confirm_transfer(Mock(), transfer_id=replacement.pk)
+        # 正常扫描稍后回放同一事件，也只能找到这笔已确认的入账。
+        self.assertEqual(
+            self.observe_log(moved, receipt=receipt).status, TransferStatus.CONFIRMED
+        )
+        self.chain.refresh_from_db()
+        self.assertEqual(self.chain.scan_cursor_block, 200)
+
+    def test_paused_scanner_updates_head_without_scanning_logs(self):
+        self.chain.reset_scan_cursor(80)
+        self.chain.scan_enabled = False
+        rpc = Mock()
+        rpc.get_latest_block_number.return_value = 100
+        EvmLogScanner.scan_chain(chain=self.chain, rpc_client=rpc)
+        self.assertEqual(self.chain.latest_block_number, 100)
+        self.chain.refresh_from_db()
+        self.assertEqual(self.chain.scan_cursor_block, 80)
+        rpc.get_logs.assert_not_called()
 
     @patch("evm.scanner.logs.EvmObservedTransferProcessor.process")
     def test_process_logs_delegates_external_logs_to_transfer_observation(

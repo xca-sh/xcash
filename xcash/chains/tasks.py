@@ -150,8 +150,7 @@ def reap_stale_confirming_transfers(
     头部，攒满一批即饿死该链所有后续确认。但绝不能只按时间删——确认管线自身
     故障超过时限时（RPC 配错、节点宕机），转账在链上仍真实存在，误删会解绑已
     支付的账单且扫描游标已过、无法重建。故删除前必须做一次链上终验：
-    - MISSING：链上确无此交易，drop() 释放唯一约束；若日后真的重新打包，
-      扫描器可自然重建。
+    - MISSING：仅在原块已被替换时 drop()；原块仍在或无法校验时保留。
     - SUCCEEDED：只是确认管线出过故障，重新派发确认任务恢复推进。
     - FAILED / 查询异常：保留并告警，本轮跳过，等下一轮观测或人工介入。
     """
@@ -175,7 +174,22 @@ def reap_stale_confirming_transfers(
             )
             break
         adapter = AdapterFactory.get_adapter(transfer.chain.type)
-        raw_result = adapter.tx_result(chain=transfer.chain, tx_hash=transfer.hash)
+        try:
+            raw_result = adapter.tx_result(chain=transfer.chain, tx_hash=transfer.hash)
+            if (
+                not isinstance(raw_result, Exception)
+                and raw_result.status == TxCheckStatus.MISSING
+                and not adapter.is_orphaned(transfer)
+            ):
+                logger.warning(
+                    "超龄转账回执暂不可见，未证实原块已被替换，保留转账",
+                    chain=transfer.chain.code,
+                    transfer_id=transfer.pk,
+                    tx_hash=transfer.hash,
+                )
+                continue
+        except Exception as exc:  # noqa: BLE001
+            raw_result = exc
         if isinstance(raw_result, Exception):
             logger.warning(
                 "超龄 CONFIRMING 转账链上终验查询失败，本轮跳过",
@@ -345,7 +359,9 @@ class ReceiptNotVisibleError(Exception):
 )
 def confirm_transfer(context, *, transfer_id: int) -> None:
     try:
-        transfer = Transfer.objects.get(pk=transfer_id)
+        transfer = Transfer.objects.select_related("chain", "crypto").get(
+            pk=transfer_id
+        )
     except Transfer.DoesNotExist:
         # Transfer 已被 drop() 删除，无需再处理
         return
@@ -353,7 +369,7 @@ def confirm_transfer(context, *, transfer_id: int) -> None:
         return
 
     adapter = AdapterFactory.get_adapter(transfer.chain.type)
-    raw_result = adapter.tx_result(chain=transfer.chain, tx_hash=transfer.hash)
+    raw_result = adapter.transfer_result(transfer)
 
     if isinstance(raw_result, Exception):
         # 链上查询失败：抛出交给重试策略按退避表重试。
@@ -363,6 +379,13 @@ def confirm_transfer(context, *, transfer_id: int) -> None:
         if _refresh_transfer_chain_position_from_receipt(
             transfer=transfer,
             result=raw_result,
+        ):
+            return
+        # 超龄补派和队列重试都能绕开常规入队筛选，FULL 最终入账前再核对一次深度。
+        if (
+            transfer.confirm_mode == ConfirmMode.FULL
+            and transfer.block
+            > transfer.chain.latest_block_number - transfer.chain.confirm_block_count
         ):
             return
         transfer.confirm()
@@ -380,15 +403,12 @@ def confirm_transfer(context, *, transfer_id: int) -> None:
             )
             return
         raise ReceiptNotVisibleError(f"交易 receipt 暂不可见: {transfer.hash}")
-    elif result == TxCheckStatus.FAILED:
-        # 扫描器只在交易成功时才落 Transfer，走到这里说明链上事实已经变了（同 hash
-        # 交易被重组后按失败重新打包）。若只抛异常，该转账会永久停在 CONFIRMING、
-        # 每次链高推进都被重新入队确认；而 reap_stale_confirming_transfers 对 FAILED
-        # 只告警不清理，确认永远推进不了。
-        # 失败交易本就没有有效入账，按"链上无事实"丢弃并释放唯一约束；日后若再次被
-        # 成功打包，扫描器可自然重建（与 reap 的 MISSING 分支同语义）。
+    elif result in (TxCheckStatus.FAILED, TxCheckStatus.EVENT_MISSING):
+        # 重组后同一交易可能执行失败，也可能成功但不再产生该条入账。
+        # 释放旧事件，新的入账由扫描器按实际事件序号独立建账。
         logger.error(
-            "Transfer 对应交易链上执行失败，丢弃该转账",
+            "Transfer 对应入账已失效，丢弃该转账",
+            result=result,
             chain=transfer.chain.code,
             transfer_id=transfer.pk,
             tx_hash=transfer.hash,
@@ -415,7 +435,11 @@ def _refresh_transfer_chain_position_from_receipt(
     if not updates:
         return False
 
-    Transfer.objects.filter(pk=transfer.pk).update(**updates)
+    Transfer.objects.filter(
+        pk=transfer.pk,
+        status=TransferStatus.CONFIRMING,
+        block_hash=transfer.block_hash,
+    ).update(**updates)
     return True
 
 

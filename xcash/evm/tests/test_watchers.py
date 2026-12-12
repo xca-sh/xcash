@@ -1,9 +1,6 @@
-from unittest.mock import Mock
 from unittest.mock import patch
 
-from django.core.cache import cache
 from django.test import TestCase
-from django.test import override_settings
 from web3 import Web3
 
 from chains.constants import ChainCode
@@ -16,7 +13,6 @@ from chains.models import Wallet
 from currencies.models import Crypto
 from currencies.models import CryptoOnChain
 from evm.scanner.watchers import ADDRESS_LOOKUP_CHUNK_SIZE
-from evm.scanner.watchers import clear_token_registry_cache
 from evm.scanner.watchers import load_owned_addresses_for_candidates
 from evm.scanner.watchers import load_token_registry
 from evm.tests._fixtures import make_evm_chain
@@ -25,23 +21,9 @@ from invoices.models import DifferRecipientAddress
 from projects.models import Customer
 from projects.models import Project
 
-WATCHER_TEST_CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "evm-token-registry-tests",
-    }
-}
 
-
-@override_settings(CACHES=WATCHER_TEST_CACHES)
-class EvmTokenRegistryCacheTests(TestCase):
+class EvmTokenRegistryTests(TestCase):
     def setUp(self):
-        cache.clear()
-        self.native = Crypto.objects.create(
-            name="Watcher Native",
-            symbol="WNATIVE",
-            coingecko_id="watcher-native",
-        )
         self.chain = make_evm_chain(
             code=ChainCode.Ethereum,
             rpc="http://watcher.local",
@@ -85,12 +67,8 @@ class EvmTokenRegistryCacheTests(TestCase):
             salt=b"\x01" * 32,
         )
 
-    def tearDown(self):
-        clear_token_registry_cache()
-        cache.clear()
-
     def test_load_token_registry_returns_supported_tokens(self):
-        token_registry = load_token_registry(chain=self.chain, refresh=True)
+        token_registry = load_token_registry(chain=self.chain)
 
         self.assertEqual(
             token_registry,
@@ -184,100 +162,22 @@ class EvmTokenRegistryCacheTests(TestCase):
 
         self.assertEqual(owned_addresses, frozenset({self.vault_slot.address}))
 
-    def test_crypto_on_chain_save_refreshes_cached_token_set_after_commit(self):
-        load_token_registry(chain=self.chain, refresh=True)
-        new_token = Crypto.objects.create(
-            name="Watcher Token Two",
-            symbol="WTKN2",
-            coingecko_id="watcher-token-two",
+    def test_next_round_reads_current_token_configuration(self):
+        # 不经过 save 信号，下一轮也必须按当前启用状态和精度扫描。
+        rows = CryptoOnChain.objects.filter(pk=self.token_on_chain.pk)
+        initial = load_token_registry(chain=self.chain)
+        rows.update(active=False)
+        self.assertNotIn(
+            self.token_on_chain.address, load_token_registry(chain=self.chain)
         )
-        token_address = Web3.to_checksum_address(
-            "0x00000000000000000000000000000000000000ee"
-        )
-
-        with self.captureOnCommitCallbacks(execute=True):
-            CryptoOnChain.objects.create(
-                crypto=new_token,
-                chain=self.chain,
-                address=token_address,
-                decimals=6,
-            )
-
-        token_registry = load_token_registry(chain=self.chain)
-        self.assertIn(token_address, token_registry)
-
-    def test_crypto_on_chain_delete_refreshes_cached_token_set_after_commit(self):
-        initial_registry = load_token_registry(chain=self.chain, refresh=True)
-        self.assertIn(self.token_on_chain.address, initial_registry)
-
-        with self.captureOnCommitCallbacks(execute=True):
-            self.token_on_chain.delete()
-
-        token_registry = load_token_registry(chain=self.chain)
-        self.assertNotIn(self.token_on_chain.address, token_registry)
-
-    def test_crypto_active_change_refreshes_cached_token_set_after_commit(self):
-        initial_registry = load_token_registry(chain=self.chain, refresh=True)
-        self.assertIn(self.token_on_chain.address, initial_registry)
-
-        with self.captureOnCommitCallbacks(execute=True):
-            self.token.active = False
-            self.token.save(update_fields=["active"])
-
-        token_registry = load_token_registry(chain=self.chain)
-        self.assertNotIn(self.token_on_chain.address, token_registry)
-
-    def test_crypto_price_only_save_keeps_cached_token_set(self):
-        # 价格刷新每 60 秒对每个币执行 save(update_fields=["prices"])，扫描链路并不读取
-        # crypto.prices，不得因此清空重建代币表缓存。
-        # 用 queryset.update 绕开信号把 DB 改脏：缓存一旦被重建就会看到新内容，
-        # 断言缓存仍是旧内容即证明本次保存没有触发失效。
-        load_token_registry(chain=self.chain, refresh=True)
+        rows.update(active=True, decimals=6)
+        current = load_token_registry(chain=self.chain)
+        self.assertEqual(initial[self.token_on_chain.address].decimals, 18)
+        self.assertEqual(current[self.token_on_chain.address].decimals, 6)
         Crypto.objects.filter(pk=self.token.pk).update(active=False)
-
-        with self.captureOnCommitCallbacks(execute=True):
-            self.token.prices = {"USD": "1.0001"}
-            self.token.save(update_fields=["prices"])
-
-        token_registry = load_token_registry(chain=self.chain)
-        self.assertIn(self.token_on_chain.address, token_registry)
-
-    @patch("currencies.tasks.http_client.get")
-    def test_price_refresh_task_keeps_cached_token_set(self, mock_get):
-        # 直接跑真实的行情刷新任务：任务写入的 update_fields 一旦超出豁免集（曾漏掉
-        # prices_updated_at），每分钟都会把所有 EVM 链的代币表缓存清空重建。
-        from currencies.models import Fiat
-        from currencies.tasks import refresh_crypto_prices
-
-        Fiat.objects.get_or_create(code="USD")
-        mock_get.return_value = Mock(
-            raise_for_status=Mock(),
-            json=Mock(return_value={"watcher-token": {"usd": 1.0001}}),
+        self.assertNotIn(
+            self.token_on_chain.address, load_token_registry(chain=self.chain)
         )
-        load_token_registry(chain=self.chain, refresh=True)
-        # 绕开信号把 DB 改脏：缓存一旦被重建就会读到新精度。
-        CryptoOnChain.objects.filter(pk=self.token_on_chain.pk).update(decimals=6)
-
-        with self.captureOnCommitCallbacks(execute=True):
-            refresh_crypto_prices()
-
-        self.token.refresh_from_db()
-        self.assertIsNotNone(self.token.prices_updated_at)
-        token_registry = load_token_registry(chain=self.chain)
-        self.assertEqual(token_registry[self.token_on_chain.address].decimals, 18)
-
-    def test_crypto_full_save_refreshes_cached_token_set_after_commit(self):
-        # 全量 save 拿不到 update_fields，无法判断改了什么，必须按“可能相关”照常失效，
-        # 否则扫描器会长期拿着过期的 Crypto。
-        load_token_registry(chain=self.chain, refresh=True)
-        Crypto.objects.filter(pk=self.token.pk).update(active=False)
-
-        with self.captureOnCommitCallbacks(execute=True):
-            self.token.refresh_from_db()
-            self.token.save()
-
-        token_registry = load_token_registry(chain=self.chain)
-        self.assertNotIn(self.token_on_chain.address, token_registry)
 
     def test_candidate_lookup_matches_owned_addresses_across_chunks(self):
         # 候选集跨多个分片时，各来源（VaultSlot / DifferRecipientAddress）的命中结果
@@ -352,12 +252,10 @@ class EvmTokenRegistryCacheTests(TestCase):
         )
 
 
-@override_settings(CACHES=WATCHER_TEST_CACHES)
 class CrossChainDepositSlotTests(TestCase):
     """充值地址跨 EVM 链共用时，扫描应能识别并按需补建本链 VaultSlot。"""
 
     def setUp(self):
-        cache.clear()
         self.eth = make_evm_chain(code=ChainCode.Ethereum, rpc="http://eth.local")
         self.bsc = make_evm_chain(code=ChainCode.BSC, rpc="http://bsc.local")
         self.vault_address = Web3.to_checksum_address("0x" + "11" * 20)
@@ -388,9 +286,6 @@ class CrossChainDepositSlotTests(TestCase):
             address=self.deposit_address,
             salt=self.salt,
         )
-
-    def tearDown(self):
-        cache.clear()
 
     def test_cross_chain_deposit_is_recognized_and_slot_materialized(self):
         owned = load_owned_addresses_for_candidates(

@@ -43,6 +43,7 @@ class EvmTaskPoller:
         """
         queryset = (
             EvmTxTask.objects.select_related("base_task", "sender")
+            .prefetch_related("base_task__tx_hashes")
             .filter(
                 chain=chain,
                 base_task__status=TxTaskStatus.SUBMITTED,

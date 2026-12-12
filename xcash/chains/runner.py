@@ -285,11 +285,18 @@ class ChainLoop:
         是否持续由 Chain.scan_last_error 体现给 /health/scanning。放在扫描步骤之后而不是整轮
         之后：它表示「扫描完成于」，不应被同链轮询与派发的耗时推迟。
         """
-        self.run_step(chain, "scan", family.scan_round, SCAN_ROUND_BUDGET_SECONDS)
-        try:
-            chain.mark_scanned()
-        except Exception:  # noqa: BLE001
-            logger.exception("推进 last_scanned_at 失败", chain=self.chain_code)
+
+        def scan_and_mark(chain: Chain, deadline: float) -> None:
+            try:
+                family.scan_round(chain, deadline)
+            finally:
+                # 写回扫描时间也可能阻塞在数据库行锁上，必须留在看门狗计时范围内。
+                try:
+                    chain.mark_scanned()
+                except Exception:  # noqa: BLE001
+                    logger.exception("推进 last_scanned_at 失败", chain=self.chain_code)
+
+        self.run_step(chain, "scan", scan_and_mark, SCAN_ROUND_BUDGET_SECONDS)
 
     def run_step(
         self,

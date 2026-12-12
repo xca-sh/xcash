@@ -8,6 +8,7 @@ import structlog
 from django.db import DataError
 from django.db import IntegrityError
 from django.db import transaction
+from django.db.models import Q
 
 from chains.models import Chain
 from chains.models import ConfirmMode
@@ -57,6 +58,16 @@ class ObservedTransferPayload:
     datetime: datetime
     source: str = "observer"
     event_index: int | None = None
+
+    def matches_event(self, transfer: Transfer) -> bool:
+        """用原始整数金额比较，同一笔交易换块后也必须是相同的入账。"""
+        return (
+            self.event_index == transfer.event_index
+            and self.crypto.pk == transfer.crypto_id
+            and self.from_address == transfer.from_address
+            and self.to_address == transfer.to_address
+            and self.value == transfer.value
+        )
 
 
 @dataclass(frozen=True)
@@ -156,15 +167,40 @@ class TransferService:
             # 确认走完，且与「先锁 VaultSlot 再读 Chain」的余额刷新路径构成反向加锁
             # 顺序，周期性触发死锁。
             chain = observed.chain
-            existing = (
+            # 重组可能改变事件序号。除同一事件，还要锁住该交易在旧块上的记录，
+            # 避免旧事件确认与新事件落库并发。同块其他事件独立入账，不必加载。
+            related = (
                 Transfer.objects.select_for_update()
+                .filter(chain=chain, hash=observed.tx_hash)
                 .filter(
-                    chain=chain,
-                    hash=observed.tx_hash,
+                    Q(event_index=observed.event_index)
+                    | ~Q(block_hash=observed.block_hash)
+                )
+                .order_by("pk")
+            )
+            existing = None
+            for row in related:
+                if row.event_index == observed.event_index:
+                    existing = row
+                if row.status != TransferStatus.CONFIRMED or observed.matches_event(
+                    row
+                ):
+                    continue
+                # 已经入账的事件不能自动撤销，换序号重新建账也可能重复付款。
+                logger.error(
+                    "已确认入账与新观测事件冲突，暂停该事件入账，需人工核对",
+                    chain=chain.code,
+                    tx_hash=observed.tx_hash,
+                    transfer_id=row.pk,
                     event_index=observed.event_index,
                 )
-                .first()
-            )
+                return ObservedTransferCreateResult(
+                    transfer=None, created=False, conflict=True
+                )
+
+            for row in related:
+                if row != existing:
+                    row.drop()
             if existing is not None:
                 if existing.status == TransferStatus.CONFIRMED:
                     chain_position_changed = (

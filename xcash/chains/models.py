@@ -1700,7 +1700,14 @@ class Transfer(models.Model):
     @db_transaction.atomic
     def confirm(self):
         # 确认前加行锁并刷新（一次 SELECT ... FOR UPDATE），避免多个 worker 对同一笔转账重复确认和重复计费。
-        self.refresh_from_db(from_queryset=Transfer.objects.select_for_update())
+        checked_hash = self.block_hash
+        try:
+            self.refresh_from_db(from_queryset=Transfer.objects.select_for_update())
+        except Transfer.DoesNotExist:
+            # 查回执期间，扫描器已用新分叉的入账重建了记录。
+            return
+        if self.block_hash != checked_hash:
+            return
         if self.status == TransferStatus.CONFIRMED:
             return
 
@@ -1726,9 +1733,13 @@ class Transfer(models.Model):
         使 reorg 后同一笔 tx 被重新打包时, 扫描器可以自然重建 Transfer。
         """
         # 加行锁的同时刷新，防止并发处理；已删除的 Transfer 直接跳过。
+        checked_hash = self.block_hash
         try:
             self.refresh_from_db(from_queryset=Transfer.objects.select_for_update())
         except Transfer.DoesNotExist:
+            return
+        # 终验时查的是旧块，不能再据此删除已经迁到新块的记录。
+        if self.block_hash != checked_hash:
             return
 
         # 已确认是终态：业务已入账，账单/充值的 Webhook 与回调都已发出。调用方的删除

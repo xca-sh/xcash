@@ -12,7 +12,6 @@ from eth_utils import keccak  # noqa
 from web3 import Web3
 
 from chains.models import Address
-from chains.models import TxHash
 from chains.models import TxTask
 from chains.models import TxTaskStatus
 from chains.wakeup import notify_chain_tx_pending
@@ -116,9 +115,7 @@ class EvmTxTask(UndeletableModel):
         # task.gas 是 schedule 时按具体内部合约调用确定的 gas limit。
         if self.gas_price is None:
             raise ValueError("EVM 任务尚未签名，gas_price 不可为空")
-        current_native_balance = self.chain.w3.eth.get_balance(
-            self.sender.address
-        )  # noqa: SLF001
+        current_native_balance = self.chain.w3.eth.get_balance(self.sender.address)  # noqa: SLF001
         signed_gas_price = int(self.gas_price)
         buffer_required = int(self.value) + 2 * self.gas * signed_gas_price
         # 余额不足时保持 QUEUED，等待运营向发起地址补充 gas。
@@ -146,22 +143,12 @@ class EvmTxTask(UndeletableModel):
 
     def known_tx_hashes(self) -> list[str]:
         """返回当前任务所有已知 tx_hash，按新版本优先查询。"""
-        hashes: list[str] = []
-        base_tx_hash = (
-            TxTask.objects.filter(pk=self.base_task_id)
-            .values_list("tx_hash", flat=True)
-            .first()
-        )
-        if base_tx_hash:
-            hashes.append(base_tx_hash)  # noqa
-
-        for tx_hash in (
-            TxHash.objects.filter(tx_task_id=self.base_task_id)
-            .order_by("-version")
-            .values_list("hash", flat=True)
-        ):
-            if tx_hash not in hashes:
-                hashes.append(tx_hash)
+        task = self.base_task
+        hashes = [task.tx_hash] if task.tx_hash else []
+        # TxHash 默认按版本升序，直接反向遍历以复用轮询批量预取的记录。
+        for record in reversed(task.tx_hashes.all()):
+            if record.hash not in hashes:
+                hashes.append(record.hash)
         return hashes
 
     def _recover_queued_receipt_if_any(self) -> bool:
@@ -171,8 +158,10 @@ class EvmTxTask(UndeletableModel):
         中断。再次执行时不能盲目重发或让 nonce too low 卡住队列，应先用历史
         hash 观察链上事实，再回到统一 poller/业务管线。
         """
-        base_task = TxTask.objects.only("status", "tx_hash").get(pk=self.base_task_id)
-        if base_task.status != TxTaskStatus.QUEUED:
+        self.base_task = TxTask.objects.only("status", "tx_hash").get(
+            pk=self.base_task_id
+        )
+        if self.base_task.status != TxTaskStatus.QUEUED:
             return False
 
         from chains.adapters import TxCheckStatus  # noqa: PLC0415

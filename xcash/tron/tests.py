@@ -27,6 +27,7 @@ from tron.resources import estimate_contract_call_energy
 from tron.tx_loop import TRON_RECEIPT_RECHECK_SECONDS
 from tron.tx_loop import broadcast_once
 from tron.tx_loop import dispatch_tron_chain_round
+from tron.tx_loop import known_tx_hash_records_for_task
 from tron.tx_loop import poll_tron_chain_round
 from web3 import Web3
 
@@ -288,18 +289,28 @@ class TronAdapterTests(SimpleTestCase):
         )
 
     @patch("tron.adapter.TronHttpClient")
-    def test_tx_result_without_result_and_block_number_stays_missing(self, client_cls):
+    def test_tx_result_only_empty_object_means_missing(self, client_cls):
         from tron.adapter import TronAdapter
 
         client = client_cls.return_value
-        client.get_transaction_info_by_id.return_value = {
-            "id": "a" * 64,
-            "receipt": {"net_usage": 268},
-        }
-
-        result = TronAdapter().tx_result(SimpleNamespace(code="tron"), "a" * 64)
-
-        self.assertEqual(result.status, TxCheckStatus.MISSING)
+        adapter = TronAdapter()
+        chain = SimpleNamespace(code="tron")
+        for payload in (
+            {"Error": "node unavailable"},
+            {"id": "b" * 64, "blockNumber": 123},
+            {"id": "a" * 64, "receipt": {"net_usage": 268}},
+            {"id": "a" * 64, "blockNumber": 123, "receipt": []},
+            None,
+        ):
+            with self.subTest(payload=payload):
+                client.get_transaction_info_by_id.return_value = payload
+                self.assertIsInstance(
+                    adapter.tx_result(chain, "a" * 64), TronClientError
+                )
+        client.get_transaction_info_by_id.return_value = {}
+        self.assertEqual(
+            adapter.tx_result(chain, "a" * 64).status, TxCheckStatus.MISSING
+        )
 
     def trc20_get_balance_with(self, payload: dict) -> int:
         """走 TRC20 分支查询余额：crypto 与 chain.native_coin 非同一对象。"""
@@ -1386,6 +1397,29 @@ class TronTxTaskBroadcastResourceGuardTests(TestCase):
         # Tron confirm_block_count=0，固化块即终局；recover 到已成功回执直接推进终态
         self.assertEqual(task.base_task.status, TxTaskStatus.SUCCEEDED)
         self.assertEqual(task.base_task.tx_hash, tx_hash)
+
+    @patch("tron.models.TronTxTask.broadcast")
+    @patch("tron.models.TronTxTask.rebroadcast_expired_submitted")
+    @patch("tron.tx_loop.AdapterFactory.get_adapter")
+    def test_receipt_error_stops_broadcast_until_lookup_recovers(
+        self, get_adapter, rebroadcast, broadcast
+    ):
+        task = self.make_task()
+        task.base_task.append_tx_hash("1" * 64)
+        lookup = get_adapter.return_value.tx_result
+        lookup.return_value = TronClientError("timeout")
+        self.broadcast_once(task)
+        TxTask.objects.filter(pk=task.base_task_id).update(
+            status=TxTaskStatus.SUBMITTED
+        )
+        self.broadcast_once(task)
+        self.assertEqual(lookup.call_count, 2)
+        broadcast.assert_not_called()
+        rebroadcast.assert_not_called()
+
+        lookup.return_value = TxCheckResult(status=TxCheckStatus.MISSING)
+        self.broadcast_once(task)
+        rebroadcast.assert_called_once()
 
     @patch("tron.models.TronTxTask.broadcast")
     def test_broadcast_once_contains_node_errors(self, broadcast):
@@ -3138,6 +3172,20 @@ class TronReceiptConfirmTaskTests(TestCase):
             tx_task=base_task,
         )
         return base_task
+
+    def test_prefetched_current_hash_keeps_expiry_when_not_latest_version(self):
+        first = "a" * 64
+        second = "b" * 64
+        task = self.create_collect_task(tx_hash=first)
+        task.append_tx_hash(second, expires_at_ms=2000)
+        task.append_tx_hash(first, expires_at_ms=1000)
+        loaded = TxTask.objects.prefetch_related("tx_hashes").get(pk=task.pk)
+        with self.assertNumQueries(0):
+            records = known_tx_hash_records_for_task(loaded)
+        self.assertEqual(
+            [(record.hash, record.expires_at_ms) for record in records],
+            [(first, 1000), (second, 2000)],
+        )
 
     def create_deploy_task(self, *, tx_hash="b" * 64) -> TxTask:
         base_task = TxTask.objects.create(

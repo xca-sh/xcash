@@ -60,29 +60,17 @@ def has_required_confirmations(*, chain: Chain, result: TxCheckResult) -> bool:
 
 def known_tx_hash_records_for_task(task: TxTask) -> list[KnownTronTxHash]:
     """返回当前任务所有已知 tx_hash 及该 hash 对应的过期时间。"""
-    hashes: list[str] = []
-    records: list[KnownTronTxHash] = []
+    # 当前 hash 优先，再按版本倒序。覆盖已存在的键保留顺序，同时补齐过期时间。
+    # TxHash 默认按版本升序，直接反向遍历可复用轮询预取的记录。
+    records: dict[str, KnownTronTxHash] = {}
     if task.tx_hash:
-        hashes.append(task.tx_hash)
-    for tx_hash in task.tx_hashes.order_by("-version"):
-        if tx_hash.hash not in hashes:
-            hashes.append(tx_hash.hash)
-            records.append(
-                KnownTronTxHash(
-                    hash=tx_hash.hash,
-                    expires_at_ms=tx_hash.expires_at_ms,
-                )
-            )
-        elif task.tx_hash == tx_hash.hash and not records:
-            records.append(
-                KnownTronTxHash(
-                    hash=tx_hash.hash,
-                    expires_at_ms=tx_hash.expires_at_ms,
-                )
-            )
-    if task.tx_hash and all(record.hash != task.tx_hash for record in records):
-        records.insert(0, KnownTronTxHash(hash=task.tx_hash, expires_at_ms=None))
-    return records
+        records[task.tx_hash] = KnownTronTxHash(hash=task.tx_hash, expires_at_ms=None)
+    for record in reversed(task.tx_hashes.all()):
+        records[record.hash] = KnownTronTxHash(
+            hash=record.hash,
+            expires_at_ms=record.expires_at_ms,
+        )
+    return list(records.values())
 
 
 def solid_head_reached_timestamp(*, chain: Chain, timestamp_ms: int) -> bool:
@@ -182,7 +170,7 @@ def enqueue_gas_fee_report_for_receipt_task(task: TxTask) -> None:
 
 
 def process_tron_receipt_task(task: TxTask) -> bool:
-    """按已有 tx hash 推进单个 Tron 主动任务，返回是否已处理到链上事实。"""
+    """只有无历史 hash 或明确未查到回执时才返回 False，允许派发继续。"""
     records = tron_hash_snapshot(task)
     if not records:
         return False
@@ -193,18 +181,13 @@ def process_tron_receipt_task(task: TxTask) -> bool:
         records=records,
     )
     if isinstance(raw_result, Exception):
-        logger.warning(
-            "Tron 主动交易回执确认查询失败",
-            chain=task.chain.code,
-            tx_task_id=task.pk,
-            error=str(raw_result),
-        )
-        return False
+        # 不能把查询异常当成允许重签的依据。轮询和派发的外层均按任务捕获异常。
+        raise raw_result
 
     status = raw_result.status
     if status == TxCheckStatus.SUCCEEDED:
         if matched_tx_hash is None:
-            return False
+            raise TronClientError("successful receipt missing tx hash")
         if task.status == TxTaskStatus.QUEUED:
             TxTask.mark_submitted(task_id=task.pk)
             task.status = TxTaskStatus.SUBMITTED
@@ -246,7 +229,7 @@ def process_tron_receipt_task(task: TxTask) -> bool:
                 .get(pk=task.pk)
             )
             if tron_hash_snapshot(locked_task) != records:
-                return False
+                return True
             updated = TxTask.mark_finalized_failed(
                 task_id=locked_task.pk,
                 expected_status=locked_task.status,
@@ -263,9 +246,9 @@ def process_tron_receipt_task(task: TxTask) -> bool:
                 sender=task.sender.address,
                 tx_hash=matched_tx_hash,
             )
-        return bool(updated)
+        return True
 
-    return False
+    raise TronClientError("invalid receipt status")
 
 
 def poll_tron_chain_round(chain: Chain, deadline: float) -> None:

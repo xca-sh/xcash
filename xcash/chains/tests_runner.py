@@ -343,9 +343,11 @@ class ChainLoopRoundTests(TestCase):
         self.poll_round.side_effect = record("poll")
         self.dispatch_round.side_effect = record("dispatch")
 
-        loop.run_once()
+        with patch.object(Chain, "mark_scanned", side_effect=record("mark")):
+            loop.run_once()
 
         # 看门狗按步计时：三步各自从零起算，整轮再长也不会被误判为挂死。
+        self.assertEqual(started["scan"], started["mark"])
         self.assertLess(started["scan"], started["poll"])
         self.assertLess(started["poll"], started["dispatch"])
         self.assertIsNone(loop.step_started_at)

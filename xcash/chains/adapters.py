@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from chains.models import Chain
+from chains.models import Transfer
 from chains.registry import get_chain_family
 from chains.types import AddressStr
 from currencies.models import Crypto
@@ -20,6 +21,7 @@ class TxCheckStatus(StrEnum):
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     MISSING = "missing"
+    EVENT_MISSING = "event_missing"  # 重组后交易成功，但原入账事件已不存在。
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,14 @@ class AdapterInterface(ABC):
     @abstractmethod
     def tx_result(self, chain, tx_hash: str) -> TxCheckResult | Exception:
         pass
+
+    def transfer_result(self, transfer: Transfer) -> TxCheckResult | Exception:
+        """确认观测入账。允许重组的链须额外核对主链位置和入账事件。"""
+        return self.tx_result(chain=transfer.chain, tx_hash=transfer.hash)
+
+    def is_orphaned(self, transfer: Transfer) -> bool:
+        """仅当可以证实原块已被替换时才允许清理查不到回执的入账。"""
+        return False
 
 
 class AdapterFactory:

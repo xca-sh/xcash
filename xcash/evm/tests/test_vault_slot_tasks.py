@@ -1564,6 +1564,29 @@ class VaultSlotAddressSchedulingTests(TestCase):
             {self.chain.pk, second_chain.pk},
         )
 
+    def test_native_request_still_schedules_deploy_when_token_wins_creation(self):
+        # 首次查找后，另一个代币请求抢先完成创建。此时 get_or_create 返回已存在的槽位。
+        from evm.vault_slots import predict_address
+
+        def create_before_insert(**kwargs):
+            with patch("evm.vault_slots.predict_address", new=predict_address):
+                ensure_deposit_address(
+                    chain=self.chain, customer=self.customer, crypto=self.token
+                )
+            return predict_address(**kwargs)
+
+        with patch("evm.vault_slots.predict_address", side_effect=create_before_insert):
+            address = ensure_deposit_address(
+                chain=self.chain,
+                customer=self.customer,
+                crypto=self.chain.native_coin,
+            )
+        slot = VaultSlot.objects.get(chain=self.chain, customer=self.customer)
+        self.assertEqual(address, slot.address)
+        self.assertEqual(
+            queued_args("chains.schedule_vault_slot_deploy"), [{"slot_pk": slot.pk}]
+        )
+
     def test_existing_slot_without_deploy_task_recovers_schedule_for_native(self):
         slot = self._create_vault_slot()
         address_patch = self.patch_address_derivation()

@@ -9,7 +9,6 @@ class EvmConfig(AppConfig):
     verbose_name = _("EVM")
 
     def ready(self):
-        import evm.signals  # noqa: F401, PLC0415
         from evm import chain_hooks  # noqa: PLC0415
 
         chain_hooks.register()
