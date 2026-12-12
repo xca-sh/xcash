@@ -824,6 +824,83 @@ class TransferServiceCreateObservedTests(TestCase):
         self.assertEqual(rows[0].block_hash, original.block_hash)
 
     @patch("chains.service.TransferService.enqueue_processing")
+    def test_reorg_allows_new_event_when_unrelated_confirmed_event_is_absent(
+        self, enqueue_mock
+    ):
+        from chains.service import TransferService
+
+        confirmed_old = replace(
+            self.payload,
+            event_index=0,
+            to_address=Web3.to_checksum_address("0x" + "11" * 20),
+            value=Decimal("1000000"),
+            amount=Decimal("1"),
+        )
+        confirmed_row = TransferService.create_observed_transfer(
+            observed=confirmed_old
+        ).transfer
+        Transfer.objects.filter(pk=confirmed_row.pk).update(
+            status=TransferStatus.CONFIRMED,
+            confirm_mode=ConfirmMode.QUICK,
+        )
+
+        # 重组后旧已确认事件消失（或被过滤器排除），同时同交易出现一条全新入账：
+        # 新入账必须独立正常落库，旧已确认记录原样保留。
+        new_block_hash = "0x" + "bb" * 32
+        brand_new = replace(
+            self.payload,
+            block=101,
+            block_hash=new_block_hash,
+            event_index=1,
+            to_address=Web3.to_checksum_address("0x" + "22" * 20),
+            value=Decimal("5000000"),
+            amount=Decimal("5"),
+        )
+        result = TransferService.create_observed_transfer(observed=brand_new)
+        self.assertTrue(result.created)
+        self.assertFalse(result.conflict)
+        self.assertEqual(
+            Transfer.objects.filter(
+                chain=self.chain, hash=self.payload.tx_hash
+            ).count(),
+            2,
+        )
+        confirmed_row.refresh_from_db()
+        self.assertEqual(confirmed_row.block_hash, confirmed_old.block_hash)
+
+        # 同一批次混合“同序号内容冲突”与“另一条全新入账”时，冲突只拦截冲突事件本身。
+        third_block_hash = "0x" + "cc" * 32
+        conflicting = replace(
+            confirmed_old,
+            block=102,
+            block_hash=third_block_hash,
+            value=Decimal("9999999"),
+        )
+        another_new = replace(
+            brand_new,
+            block=102,
+            block_hash=third_block_hash,
+            event_index=2,
+            to_address=Web3.to_checksum_address("0x" + "33" * 20),
+            value=Decimal("7000000"),
+            amount=Decimal("7"),
+        )
+        mixed_results = TransferService.create_observed_tx_transfers(
+            observed_list=[conflicting, another_new]
+        )
+        self.assertTrue(mixed_results[0].conflict)
+        self.assertTrue(mixed_results[1].created)
+        self.assertFalse(mixed_results[1].conflict)
+        self.assertTrue(
+            Transfer.objects.filter(
+                chain=self.chain,
+                hash=self.payload.tx_hash,
+                event_index=2,
+                block_hash=third_block_hash,
+            ).exists()
+        )
+
+    @patch("chains.service.TransferService.enqueue_processing")
     def test_same_tx_same_event_index_is_idempotent(self, enqueue_mock):
         from chains.service import ObservedTransferPayload
         from chains.service import TransferService

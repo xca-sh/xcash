@@ -60,14 +60,20 @@ class ObservedTransferPayload:
     source: str = "observer"
     event_index: int | None = None
 
+    def matches_transfer_content(self, transfer: Transfer) -> bool:
+        """只比较入账业务事实（币种、收付款地址、原始整数金额），不比较事件序号。"""
+        return (
+            self.crypto.pk == transfer.crypto_id
+            and self.from_address == transfer.from_address
+            and self.to_address == transfer.to_address
+            and self.value == transfer.value
+        )
+
     def matches_event(self, transfer: Transfer) -> bool:
         """用原始整数金额比较，同一笔交易换块后也必须是相同的入账。"""
         return (
             self.event_index == transfer.event_index
-            and self.crypto.pk == transfer.crypto_id
-            and self.from_address == transfer.from_address
-            and self.to_address == transfer.to_address
-            and self.value == transfer.value
+            and self.matches_transfer_content(transfer)
         )
 
 
@@ -166,9 +172,11 @@ class TransferService:
         """按单笔交易原子对账并落库同一区块下的全部观测入账事件。
 
         单笔链上交易可能包含多条外部入账（如交易所批量提现、聚合路由、同交易原生币与
-        ERC20 入账）。必须在同一事务内基于该交易的新块完整事件集合做重组对账：
-        - 只有旧块上已 CONFIRMED 的入账在新块事件集合中消失或内容变更时才判冲突，
-          不会把同交易内不同 event_index 的合法事件互相误判为冲突；
+        ERC20 入账）。必须在同一事务内做重组对账，并按单条观测事件判定已确认冲突：
+        - 扫描器传入的是过滤后的事件集合（例如已完结直收账单的转入会被过滤，不再重放），
+          不能要求旧块全部已确认记录都在本次输入中出现；仅在「同序号已有内容不同的已确认
+          记录」或「存在未被精确匹配且内容完全相同、序号不同的已确认记录（疑似移位）」时
+          判该事件冲突，不阻塞同交易的其他合法或全新入账；
         - 旧块未确认记录的 drop 与新块多条入账的创建、入队同事务提交，中途发生瞬时
           异常时整体回滚，触发确认重放的旧记录不会被提前删掉，重试仍可完整恢复。
         """
@@ -222,58 +230,110 @@ class TransferService:
             confirmed_rows = [
                 row for row in related if row.status == TransferStatus.CONFIRMED
             ]
-            for row in confirmed_rows:
-                if any(obs.matches_event(row) for obs in observed_list):
-                    continue
-                # 已经入账的事件不能自动撤销，换序号重新建账也可能重复付款。
-                logger.error(
-                    "已确认入账与新观测事件冲突，暂停该事件入账，需人工核对",
-                    chain=chain.code,
-                    tx_hash=tx_hash,
-                    transfer_id=row.pk,
-                    event_index=first.event_index,
-                )
-                return [
-                    ObservedTransferCreateResult(
-                        transfer=None, created=False, conflict=True
-                    )
-                    for _ in observed_list
-                ]
-
-            observed_by_index: dict[int | None, ObservedTransferPayload] = {}
+            # 先找出本次观测里精确匹配（序号与入账内容全一致）的已确认记录，
+            # 剩余未被精确匹配的已确认记录再用于检测“重组移位导致的疑似重复入账”。
+            exact_confirmed_ids: set[int] = set()
+            exact_confirmed_for_obs: list[Transfer | None] = []
             for obs in observed_list:
-                observed_by_index.setdefault(obs.event_index, obs)
-
-            preserved_confirming: dict[int | None, Transfer] = {}
-            for row in related:
-                if row.status == TransferStatus.CONFIRMED:
-                    continue
-                incoming = observed_by_index.get(row.event_index)
-                if (
-                    incoming is not None
-                    and row.block == incoming.block
-                    and row.block_hash == incoming.block_hash
-                ):
-                    preserved_confirming[row.event_index] = row
-                    continue
-                if incoming is not None:
-                    logger.warning(
-                        "Observed transfer tx reorg detected",
-                        source=incoming.source,
-                        chain=chain.code,
-                        tx_hash=tx_hash,
-                        incoming_block=incoming.block,
-                        incoming_block_hash=incoming.block_hash,
-                        dropped_transfer_id=row.pk,
-                    )
-                row.drop()
-
-            results: list[ObservedTransferCreateResult] = []
-            for observed in observed_list:
-                confirmed = next(
-                    (row for row in confirmed_rows if observed.matches_event(row)),
+                matched = next(
+                    (row for row in confirmed_rows if obs.matches_event(row)),
                     None,
                 )
+                exact_confirmed_for_obs.append(matched)
+                if matched is not None:
+                    exact_confirmed_ids.add(matched.pk)
+
+            unmatched_confirmed = [
+                row for row in confirmed_rows if row.pk not in exact_confirmed_ids
+            ]
+
+            # 按单条观测事件判定冲突：
+            # 1. 同序号上已有一条内容不同的已确认记录；
+            # 2. 存在未被精确匹配、但入账内容完全相同的已确认记录（序号不同，疑似移位）。
+            conflict_row_for_obs: list[Transfer | None] = []
+            for obs, exact_confirmed in zip(
+                observed_list, exact_confirmed_for_obs, strict=True
+            ):
+                if exact_confirmed is not None:
+                    conflict_row_for_obs.append(None)
+                    continue
+                conflict_row = next(
+                    (
+                        row
+                        for row in confirmed_rows
+                        if row.event_index == obs.event_index
+                    ),
+                    None,
+                )
+                if conflict_row is None:
+                    conflict_row = next(
+                        (
+                            row
+                            for row in unmatched_confirmed
+                            if obs.matches_transfer_content(row)
+                        ),
+                        None,
+                    )
+                conflict_row_for_obs.append(conflict_row)
+
+            observed_by_index: dict[int | None, ObservedTransferPayload] = {}
+            conflicting_indexes: set[int | None] = set()
+            for obs, conflict_row in zip(
+                observed_list, conflict_row_for_obs, strict=True
+            ):
+                observed_by_index.setdefault(obs.event_index, obs)
+                if conflict_row is not None:
+                    conflicting_indexes.add(obs.event_index)
+
+            preserved_confirming: dict[int | None, Transfer] = {}
+            if any(conflict_row is None for conflict_row in conflict_row_for_obs):
+                for row in related:
+                    if row.status == TransferStatus.CONFIRMED:
+                        continue
+                    if row.event_index in conflicting_indexes:
+                        continue
+                    incoming = observed_by_index.get(row.event_index)
+                    if (
+                        incoming is not None
+                        and row.block == incoming.block
+                        and row.block_hash == incoming.block_hash
+                    ):
+                        preserved_confirming[row.event_index] = row
+                        continue
+                    if incoming is not None:
+                        logger.warning(
+                            "Observed transfer tx reorg detected",
+                            source=incoming.source,
+                            chain=chain.code,
+                            tx_hash=tx_hash,
+                            incoming_block=incoming.block,
+                            incoming_block_hash=incoming.block_hash,
+                            dropped_transfer_id=row.pk,
+                        )
+                    row.drop()
+
+            results: list[ObservedTransferCreateResult] = []
+            for observed, confirmed, conflict_row in zip(
+                observed_list,
+                exact_confirmed_for_obs,
+                conflict_row_for_obs,
+                strict=True,
+            ):
+                if conflict_row is not None:
+                    # 已经入账的事件不能自动撤销，换序号重新建账也可能重复付款。
+                    logger.error(
+                        "已确认入账与新观测事件冲突，暂停该事件入账，需人工核对",
+                        chain=chain.code,
+                        tx_hash=observed.tx_hash,
+                        transfer_id=conflict_row.pk,
+                        event_index=observed.event_index,
+                    )
+                    results.append(
+                        ObservedTransferCreateResult(
+                            transfer=None, created=False, conflict=True
+                        )
+                    )
+                    continue
                 if confirmed is not None:
                     chain_position_changed = (
                         confirmed.block != observed.block

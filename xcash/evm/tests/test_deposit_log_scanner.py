@@ -251,6 +251,112 @@ class EvmLogScannerTests(TestCase):
         self.assertEqual(rows[1].status, TransferStatus.CONFIRMING)
         self.assertEqual(rows[1].block_hash, new_block_hash)
 
+    def test_reorg_vault_slot_event_succeeds_when_completed_direct_invoice_is_filtered(
+        self,
+    ):
+        from datetime import timedelta
+        from decimal import Decimal
+
+        from django.utils import timezone
+
+        from chains.constants import ChainType
+        from currencies.models import Fiat
+        from invoices.models import DifferRecipientAddress
+        from invoices.models import Invoice
+        from invoices.models import InvoiceStatus
+
+        Fiat.objects.get_or_create(code="USD")
+        Project.objects.filter(pk=self.project.pk).update(is_test=self.chain.is_testnet)
+        differ_address = Web3.to_checksum_address("0x" + "dd" * 20)
+        DifferRecipientAddress.objects.create(
+            project=self.project,
+            chain_type=ChainType.EVM,
+            address=differ_address,
+        )
+        invoice = Invoice.objects.create(
+            project=self.project,
+            out_no="reorg-direct-sibling",
+            title="Reorg direct sibling",
+            currency_id="USD",
+            amount=Decimal("2"),
+            methods={self.token.symbol: [self.chain.code]},
+            chain=self.chain,
+            crypto=self.token,
+            pay_address=differ_address,
+            pay_amount=Decimal("2"),
+            status=InvoiceStatus.WAITING,
+            expires_at=timezone.now() + timedelta(minutes=10),
+        )
+
+        tx_hash = bytes.fromhex("56" * 32)
+        direct_old = {
+            **self._erc20_log(),
+            "transactionHash": tx_hash,
+            "logIndex": 4,
+            "topics": [
+                Web3.keccak(text="Transfer(address,address,uint256)"),
+                self._address_topic(self.payer),
+                self._address_topic(differ_address),
+            ],
+        }
+        slot_old = {
+            **self._erc20_log(),
+            "transactionHash": tx_hash,
+            "logIndex": 5,
+            "data": hex(5 * 10**18),
+        }
+        rpc = Mock()
+        rpc.get_block_timestamp.return_value = 1_700_000_000
+        rpc.get_transaction_receipt.return_value = {
+            "status": 1,
+            "blockHash": direct_old["blockHash"],
+            "transactionHash": tx_hash,
+            "logs": [direct_old, slot_old],
+        }
+        EvmLogScanner._process_logs(
+            chain=self.chain,
+            logs=[direct_old, slot_old],
+            rpc_client=rpc,
+            token_registry={self.token_on_chain.address: self.token_on_chain},
+        )
+        direct_transfer = Transfer.objects.get(hash=Web3.to_hex(tx_hash), event_index=0)
+        slot_transfer = Transfer.objects.get(hash=Web3.to_hex(tx_hash), event_index=1)
+        # 直收账单确认完成后，下一次扫描会被 settleable_transfer_indexes 过滤掉。
+        Transfer.objects.filter(pk=direct_transfer.pk).update(
+            status=TransferStatus.CONFIRMED
+        )
+        Invoice.objects.filter(pk=invoice.pk).update(
+            transfer=direct_transfer,
+            status=InvoiceStatus.COMPLETED,
+        )
+
+        new_block_hash = "0x" + "ee" * 32
+        direct_new = dict(direct_old, blockNumber=100, blockHash=new_block_hash)
+        slot_new = dict(slot_old, blockNumber=100, blockHash=new_block_hash)
+        rpc.get_transaction_receipt.return_value = {
+            "status": 1,
+            "blockHash": new_block_hash,
+            "transactionHash": tx_hash,
+            "logs": [direct_new, slot_new],
+        }
+        EvmLogScanner._process_logs(
+            chain=self.chain,
+            logs=[direct_new, slot_new],
+            rpc_client=rpc,
+            token_registry={self.token_on_chain.address: self.token_on_chain},
+        )
+
+        direct_transfer.refresh_from_db()
+        rebuilt_slot = Transfer.objects.get(hash=Web3.to_hex(tx_hash), event_index=1)
+        self.assertEqual(direct_transfer.status, TransferStatus.CONFIRMED)
+        # 直收兄弟事件已被过滤器排除，因此原块哈希保持不变，但不应阻塞同交易 VaultSlot 入账。
+        self.assertEqual(
+            direct_transfer.block_hash, Web3.to_hex(direct_old["blockHash"])
+        )
+        self.assertNotEqual(rebuilt_slot.pk, slot_transfer.pk)
+        self.assertEqual(rebuilt_slot.block_hash, new_block_hash)
+        self.assertEqual(rebuilt_slot.status, TransferStatus.CONFIRMING)
+
     @patch.object(Chain, "w3", new_callable=PropertyMock)
     def test_replay_receipt_mid_failure_keeps_original_transfer_for_retry(self, w3):
         from django.db import OperationalError
