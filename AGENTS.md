@@ -11,12 +11,25 @@
 - 本地通过 docker-compose.dev.yml 拉起数据库、redis、测试链的服务。
 - 生成的 docs 文件统统不纳入 git。
 - commit 信息用中文写，同时在尾部标注本次代码开发使用的模型信息
-- 每完成一轮开发（改动已通过测试 / lint 等验证）后自动 commit，无需再询问；只提交本轮改动的文件，不 push
+- 按下方「提交前检查」完成验证并全部通过后自动 commit，无需再询问。只提交本轮改动，不 push。
 - 尽量在 main 分支进行开发
 - 项目兼容易支付 V1 接口，文档地址：https://pay.v8jisu.cn/doc_old.html
 - `xcash-saas` 是 xcash 加密货币支付网关的 SaaS 商业化层；xcash 是区块链引擎。
 - **xcash 仓库**：`/Users/void/PycharmProjects/xcash`（本项目，Django 5.2）
 - **xcash-saas 仓库**：`/Users/void/PycharmProjects/xcash-saas`（Django 5.2 + DRF）
+
+## 提交前检查（强制）
+
+- 每次提交前（含自动提交），必须先读取本仓库当前 `.github/workflows/` 下的工作流。按目标分支、事件、路径过滤和任务条件确定适用的检查，以最新工作流为准。跨仓库改动要分别核对和执行。
+- 按 `.github/workflows/ci.yml` 判断 `main` 推送是否触发 CI 时，须将未推送的本地提交和本次改动一起考虑。只有全部变更均匹配 `paths-ignore` 才可跳过。向 `main` 发起的 PR 没有该路径豁免。
+- 触发 CI 时必须完成以下四组检查。
+  - **全仓库静态检查**先运行 `uv sync --group dev --locked`，再依次执行 `uv run ruff check --output-format=github .`、`uv run black --check --diff .`、`PYTHONPATH=xcash uv run lint-imports`。**Black 是唯一的 Python 格式化器，禁止使用 `ruff format`。**
+  - **后端检查**使用隔离的 PostgreSQL 和 Redis，按各步指定的 Django 设置和测试占位值执行 `uv run python manage.py makemigrations --check --dry-run`、`./scripts/dev-lint-migrations.sh`、`uv run pytest -q --create-db`、`uv run python manage.py check --deploy`。
+  - **前端检查**在 `pay-fronted/` 中依次执行 `pnpm install --frozen-lockfile`、`pnpm lint`、`pnpm build`。
+  - **镜像检查**在仓库根目录执行 `docker buildx build --platform linux/amd64 -f ./compose/production/django/Dockerfile --target python-run-stage --output=type=cacheonly .`。
+- 对最终待提交内容执行全部适用检查，遵循工作流指定的工具版本、依赖锁文件、工作目录、环境和命令。不得用局部测试、其他工具或旧结果替代。检查后又改了文件，须重跑受影响的检查。
+- 必需检查失败、漏跑或受阻时不得自动提交。先修复并复查，仍受阻时说明未通过的步骤和原因。汇报时区分本地检查、按工作流明确跳过的项目和 GitHub 实际运行结果。
+- 提交前只执行验证步骤，不登录镜像仓库、不推送代码或镜像、不发布或部署。
 
 ## 测试要求
 
