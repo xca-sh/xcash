@@ -115,7 +115,9 @@ class EvmTxTask(UndeletableModel):
         # task.gas 是 schedule 时按具体内部合约调用确定的 gas limit。
         if self.gas_price is None:
             raise ValueError("EVM 任务尚未签名，gas_price 不可为空")
-        current_native_balance = self.chain.w3.eth.get_balance(self.sender.address)  # noqa: SLF001
+        current_native_balance = self.chain.w3.eth.get_balance(
+            self.sender.address
+        )  # noqa: SLF001
         signed_gas_price = int(self.gas_price)
         buffer_required = int(self.value) + 2 * self.gas * signed_gas_price
         # 余额不足时保持 QUEUED，等待运营向发起地址补充 gas。
