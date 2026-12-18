@@ -47,6 +47,8 @@ class SaasChainSerializer(serializers.ModelSerializer):
             "native_coin",
             "confirm_block_count",
             "active",
+            # 关闭时平台不代付本链合约部署 / 归集，SaaS 据此提示商户自行归集
+            "auto_collect_enabled",
         ]
 
     def get_native_coin(self, obj) -> str:

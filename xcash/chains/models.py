@@ -144,6 +144,14 @@ class Chain(models.Model):
         _("最近扫描错误时间"), blank=True, null=True, editable=False
     )
 
+    # 平台热钱包是否代付 gas 自动部署 / 归集本链 VaultSlot。手续费过高的链（如没有质押能量的
+    # Tron）关闭后，资金留在合约里，由商户在商户中心用自己的钱包部署并归集；随时可重新开启。
+    # editable=False：关闭时要同步终止已排队的任务，只能经后台超管动作切换（见 ChainAdmin）。
+    # db_default：滚动升级期间旧代码插入新链时不带该列，靠数据库默认值兜底。
+    auto_collect_enabled = models.BooleanField(
+        _("平台自动归集"), default=True, db_default=True, editable=False
+    )
+
     class Meta:
         verbose_name = _("链")
         verbose_name_plural = _("链")
@@ -1375,6 +1383,10 @@ class VaultSlotCollectSchedule(models.Model):
         # 饿死所有链的归集。成功绑定任务后 due_at 不再有意义，零余额/粉尘按原逻辑删除
         # 计划，其余提前返回都已处在退避窗口内，无需再逐个分支退避。
         schedule.defer_retry()
+        # 本链关闭了平台自动归集（手续费过高，改由商户自己部署 / 归集）：与下面的 SaaS 开关同理，
+        # 拦在部署闸门之前即同时拦住部署与归集。计划保留不删，重新开启时会被拨回立即执行。
+        if not schedule.chain.auto_collect_enabled:
+            return False
         # SaaS 按商户余额关闭自动归集时，部署与归集都不由平台热钱包代发（部署只在
         # 归集前经下面的部署闸门触发，拦在这里即同时拦住两者）。不读余额、不打 RPC；
         # 租约已把计划推后一个退避窗口，商户充值恢复后下一轮自然继续。

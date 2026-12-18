@@ -131,6 +131,43 @@ class TestVaultSlotBalanceSummary:
         assert response.status_code == 200
         assert Decimal(response.json()["total_worth"]) == Decimal("124")
         assert response.json()["count"] == 2
+        # 链都开着平台自动归集，没有需要商户手动归集的余额
+        assert Decimal(response.json()["manual_total_worth"]) == Decimal("0")
+        assert response.json()["manual_count"] == 0
+
+    def test_manual_totals_only_count_chains_without_auto_collect(self, client):
+        project = Project.objects.create(name="manual", tron_vault=TRON_VAULT)
+        tron_slot = create_tron_slot(project)
+        Chain.objects.filter(pk=tron_slot.chain_id).update(auto_collect_enabled=False)
+        nile = Chain.objects.create(code=ChainCode.Nile, rpc="", active=False)
+        nile_slot = VaultSlot.objects.create(
+            chain=nile,
+            usage=VaultSlotUsage.INVOICE,
+            project=project,
+            invoice_index=0,
+            address="TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf",
+            salt=b"9" * 32,
+        )
+        usdt = Crypto.objects.create(name="Tether USD", symbol="USDT", active=True)
+        for slot, worth in ((tron_slot, "100"), (nile_slot, "7")):
+            VaultSlotBalance.objects.create(
+                vault_slot=slot,
+                chain=slot.chain,
+                crypto=usdt,
+                value=Decimal(1),
+                worth=Decimal(worth),
+            )
+
+        response = client.get(
+            f"/saas/v1/projects/{project.appid}/vault-slot-balances/summary",
+            HTTP_AUTHORIZATION=AUTH_HEADER,
+        )
+
+        data = response.json()
+        assert Decimal(data["total_worth"]) == Decimal("107")
+        assert data["count"] == 2
+        assert Decimal(data["manual_total_worth"]) == Decimal("100")
+        assert data["manual_count"] == 1
 
 
 @pytest.mark.django_db

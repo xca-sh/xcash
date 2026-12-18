@@ -35,6 +35,8 @@ from chains.models import VaultSlotUsage
 from chains.models import Wallet
 from chains.tasks import schedule_vault_slot_deploy
 from chains.vault_slots import create_collect_tx_task_for_slot
+from chains.vault_slots import disable_chain_auto_collect
+from chains.vault_slots import enable_chain_auto_collect
 from chains.vault_slots import ensure_deposit_address
 from chains.vault_slots import schedule_deploy
 from common.tests.job_helpers import queued_args
@@ -1999,6 +2001,39 @@ class VaultSlotAddressSchedulingTests(TestCase):
         self.assertGreater(schedule.due_at, timezone.now())
         slot.refresh_from_db()
         self.assertIsNone(slot.deploy_tx_task)
+
+    def test_due_collect_schedule_skipped_when_chain_auto_collect_disabled(self):
+        # 本链关闭平台自动归集：与 SaaS 暂停同口径，不读链上余额、不部署不归集，
+        # 计划保留并退避；重新开启时计划被拨回立即执行。
+        slot = self._create_vault_slot()
+        deposit = self._create_deposit(slot=slot)
+        address_patch = self.patch_address_derivation()
+
+        with address_patch:
+            schedule = DepositService.schedule_collect_for_deposit(deposit.pk)
+        schedule.due_at = timezone.now() - timedelta(seconds=1)
+        schedule.save(update_fields=["due_at", "updated_at"])
+        self.assertEqual(disable_chain_auto_collect(slot.chain), 0)
+
+        with (
+            address_patch,
+            patch(
+                "chains.vault_slot_balances.refresh_vault_slot_balance_safely"
+            ) as refresh_mock,
+            patch("chains.vault_slots.schedule_deploy") as schedule_deploy_mock,
+        ):
+            created_count = VaultSlotCollectSchedule.dispatch_due_collects()
+
+        self.assertEqual(created_count, 0)
+        refresh_mock.assert_not_called()
+        schedule_deploy_mock.assert_not_called()
+        schedule.refresh_from_db()
+        self.assertIsNone(schedule.tx_task)
+        self.assertGreater(schedule.due_at, timezone.now())
+
+        self.assertEqual(enable_chain_auto_collect(slot.chain), 1)
+        schedule.refresh_from_db()
+        self.assertLessEqual(schedule.due_at, timezone.now())
 
     def test_due_collect_schedule_below_threshold_skips_deploy_for_undeployed_slot(
         self,

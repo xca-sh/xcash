@@ -12,6 +12,7 @@ from chains.models import Chain
 from chains.models import ChainType
 from chains.models import TxTask
 from chains.models import TxTaskStatus
+from chains.models import TxTaskType
 from chains.models import VaultSlot
 from chains.models import VaultSlotCollectSchedule
 from chains.models import VaultSlotUsage
@@ -556,3 +557,83 @@ def refresh_vault_slot_from_chain(
         mark_deployed(slot)
     for balance in slot.balances.select_related("crypto"):
         refresh_vault_slot_balance(slot=slot, crypto=balance.crypto)
+
+
+def enable_chain_auto_collect(chain: Chain) -> int:
+    """开启本链平台自动归集，返回被拨回立即执行的 pending 归集计划数。
+
+    关闭期间计划一直按退避窗口顺延；开启后拨回当前，下一轮调度即开始部署 + 归集，
+    不必再等最长一个退避窗口。
+    """
+    with db_transaction.atomic():
+        Chain.objects.filter(pk=chain.pk).update(auto_collect_enabled=True)
+        expedited = VaultSlotCollectSchedule.objects.filter(
+            chain=chain, tx_task__isnull=True
+        ).update(due_at=timezone.now())
+    chain.auto_collect_enabled = True
+    return expedited
+
+
+def disable_chain_auto_collect(chain: Chain) -> int:
+    """关闭本链平台自动归集，返回被终止的未广播 Tron 部署 / 归集任务数。
+
+    关闭后归集调度在部署闸门前即被拦下（见 VaultSlotCollectSchedule.try_dispatch_collect），
+    平台热钱包不再为本链新建部署 / 归集交易。已排队的任务要一并终止：它们多因热钱包
+    资源不足卡在队列里，一旦资源到位就会自行发出，违背「平台不再代付」。
+
+    只终止 Tron 任务：Tron 没有 nonce，单笔任务终局不影响其他交易。EVM 排队任务已占用
+    nonce，终止会留下 nonce 空洞卡死该热钱包后续全部交易，故 EVM 只拦新任务、存量照常发完。
+    """
+    Chain.objects.filter(pk=chain.pk).update(auto_collect_enabled=False)
+    chain.auto_collect_enabled = False
+    if chain.type != ChainType.TRON:
+        return 0
+    task_pks = list(
+        TxTask.objects.filter(
+            chain=chain,
+            status=TxTaskStatus.QUEUED,
+            tx_hash__isnull=True,
+            tx_type__in=(TxTaskType.VaultSlotDeploy, TxTaskType.VaultSlotCollect),
+        ).values_list("pk", flat=True)
+    )
+    return sum(cancel_unbroadcast_tron_task(task_pk) for task_pk in task_pks)
+
+
+def cancel_unbroadcast_tron_task(task_pk: int) -> bool:
+    """把一笔从未广播的 Tron 部署 / 归集任务置为失败终局，返回是否真正终止。
+
+    与广播互斥：Tron 签名后经 persist_signed_payload 锁住同一任务行，复核未终局才写入
+    tx_hash。这里同样先锁行、复核仍是「待提交且没有 hash」再终局：广播方先拿到锁则 hash
+    已写入、此处跳过；此处先终局则广播方看到终局后放弃发送。
+
+    归集任务终局后立即为同一槽位 × 币种补一条 pending 计划：否则余额对账会把它当作
+    「最近一次归集失败、等待人工重试」反复告警；新计划在开关关闭期间被闸门顺延，
+    重新开启后自动执行。部署任务无需补偿：schedule_deploy 遇到已失败的部署任务会重新建。
+    """
+    with db_transaction.atomic():
+        task = (
+            TxTask.objects.select_for_update()
+            .filter(pk=task_pk, status=TxTaskStatus.QUEUED, tx_hash__isnull=True)
+            .first()
+        )
+        if task is None:
+            return False
+        if not TxTask.mark_finalized_failed(
+            task_id=task.pk, expected_status=TxTaskStatus.QUEUED
+        ):
+            return False
+        if task.tx_type == TxTaskType.VaultSlotCollect:
+            schedule = VaultSlotCollectSchedule.objects.filter(tx_task=task).first()
+            if schedule is not None:
+                VaultSlotCollectSchedule.ensure_pending(
+                    chain=schedule.chain,
+                    vault_slot=schedule.vault_slot,
+                    crypto=schedule.crypto,
+                )
+    logger.info(
+        "已终止未广播的 Tron VaultSlot 任务（平台自动归集已关闭）",
+        tx_task_id=task_pk,
+        tx_type=task.tx_type,
+        chain_id=task.chain_id,
+    )
+    return True

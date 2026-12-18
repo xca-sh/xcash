@@ -4246,3 +4246,87 @@ class TronCollectScheduleExecuteTests(TestCase):
         self.assertFalse(
             TxTask.objects.filter(tx_type=TxTaskType.VaultSlotCollect).exists()
         )
+
+
+class TronDisableAutoCollectTests(TestCase):
+    """关闭 Tron 平台自动归集时终止未广播的部署 / 归集任务。"""
+
+    def setUp(self):
+        self.chain = Chain.objects.create(
+            code=ChainCode.Tron,
+            rpc="https://api.trongrid.io",
+            tron_api_key="tron-key",
+            active=True,
+        )
+        self.sender = Address.objects.create(
+            wallet=Wallet.objects.create(),
+            chain_type=ChainType.TRON,
+            usage=AddressUsage.HotWallet,
+            bip44_account=Wallet.get_bip44_account(AddressUsage.HotWallet),
+            address_index=0,
+            address="TJRabPrwbZy45sbavfcjinPJC18kjpRTv8",
+        )
+        self.project = Project.objects.create(
+            name="manual-collect", tron_vault="TLsV52sRDL79HXGGm9yzwKibb6BeruhUzy"
+        )
+        self.slot = VaultSlot.objects.create(
+            chain=self.chain,
+            usage=VaultSlotUsage.INVOICE,
+            project=self.project,
+            invoice_index=0,
+            address="TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW",
+            salt=bytes(range(32)),
+        )
+        self.usdt = Crypto.objects.create(name="Tether USD", symbol="USDT")
+
+    def make_task(self, tx_type: TxTaskType, **fields) -> TxTask:
+        return TxTask.objects.create(
+            chain=self.chain, sender=self.sender, tx_type=tx_type, **fields
+        )
+
+    def test_cancels_unbroadcast_tasks_and_keeps_collect_pending(self):
+        from chains.vault_slots import disable_chain_auto_collect  # noqa: PLC0415
+
+        deploy = self.make_task(TxTaskType.VaultSlotDeploy)
+        collect = self.make_task(TxTaskType.VaultSlotCollect)
+        failed_schedule = VaultSlotCollectSchedule.objects.create(
+            chain=self.chain,
+            vault_slot=self.slot,
+            crypto=self.usdt,
+            due_at=timezone.now(),
+            tx_task=collect,
+        )
+        # 已签名写入 hash 的（可能已广播）与已提交的任务交给回执收口，不能终止。
+        signed = self.make_task(TxTaskType.VaultSlotDeploy, tx_hash="ab" * 32)
+        submitted = self.make_task(
+            TxTaskType.VaultSlotCollect, status=TxTaskStatus.SUBMITTED
+        )
+
+        cancelled = disable_chain_auto_collect(self.chain)
+
+        self.assertEqual(cancelled, 2)
+        self.chain.refresh_from_db()
+        self.assertFalse(self.chain.auto_collect_enabled)
+        for task in (deploy, collect):
+            task.refresh_from_db()
+            self.assertEqual(task.status, TxTaskStatus.FAILED)
+        for task, status in (
+            (signed, TxTaskStatus.QUEUED),
+            (submitted, TxTaskStatus.SUBMITTED),
+        ):
+            task.refresh_from_db()
+            self.assertEqual(task.status, status)
+        # 失败的归集立刻补一条 pending 计划，余额对账不会把它当成「等待人工重试」。
+        pending = VaultSlotCollectSchedule.objects.get(
+            vault_slot=self.slot, crypto=self.usdt, tx_task__isnull=True
+        )
+        self.assertNotEqual(pending.pk, failed_schedule.pk)
+
+    def test_skips_task_already_finalized(self):
+        from chains.vault_slots import cancel_unbroadcast_tron_task  # noqa: PLC0415
+
+        task = self.make_task(TxTaskType.VaultSlotDeploy, status=TxTaskStatus.SUCCEEDED)
+
+        self.assertFalse(cancel_unbroadcast_tron_task(task.pk))
+        task.refresh_from_db()
+        self.assertEqual(task.status, TxTaskStatus.SUCCEEDED)

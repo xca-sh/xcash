@@ -209,6 +209,8 @@ Go to **System → System Wallet** and copy the system wallet address:
 
 The system wallet only pays for system operations such as contract deployment and sweeps; do not park business funds in it.
 
+If you don't want to pay fees on a chain (for example Tron without staked energy), select it in the **Chain** list and run **Disable platform auto-collection for selected chains**: the system wallet stops deploying and sweeping contracts on that chain, funds stay in the contracts, and merchants sweep them with their own wallets. You can turn it back on at any time.
+
 ### 6. Configure a project
 
 Go to **Project → Project List** and create a project; each one has its own `App ID` and `HMAC key`. Then configure:

@@ -23,6 +23,8 @@ from chains.models import VaultSlotCollectSchedule
 from chains.models import VaultSlotUsage
 from chains.models import Wallet
 from chains.unmatched_dust import unmatched_dust_q
+from chains.vault_slots import disable_chain_auto_collect
+from chains.vault_slots import enable_chain_auto_collect
 from common import admin_display as fmt
 from common.admin import ModelAdmin
 from common.admin import ReadOnlyModelAdmin
@@ -85,6 +87,7 @@ class ChainAdmin(ModelAdmin):
         "display_scanner_state",
         "display_scanned_block",
         "display_scan_gap",
+        "display_auto_collect",
         "active",
     )
     list_editable = ("active",)
@@ -95,8 +98,11 @@ class ChainAdmin(ModelAdmin):
         "enable_selected_scanners",
         "disable_selected_scanners",
         "sync_selected_to_latest",
+        "enable_selected_auto_collect",
+        "disable_selected_auto_collect",
     )
     readonly_fields = (
+        "display_auto_collect_text",
         "display_scanner_state_text",
         "display_scanned_block",
         "display_latest_block",
@@ -161,6 +167,50 @@ class ChainAdmin(ModelAdmin):
             level=messages.SUCCESS,
         )
 
+    @admin.action(
+        description=_("开启所选链的平台自动归集"),
+        permissions=["manage_scanner"],
+    )
+    def enable_selected_auto_collect(self, request, queryset) -> None:
+        chains = list(queryset)
+        for chain in chains:
+            enable_chain_auto_collect(chain)
+        self.message_user(
+            request,
+            _("已开启 %(count)d 条链的平台自动归集") % {"count": len(chains)},
+            level=messages.SUCCESS,
+        )
+
+    @admin.action(
+        description=_("关闭所选链的平台自动归集"),
+        permissions=["manage_scanner"],
+    )
+    def disable_selected_auto_collect(self, request, queryset) -> None:
+        # 关闭后平台热钱包不再代付本链部署 / 归集，商户在商户中心用自己的钱包操作；
+        # 同时终止已排队未广播的 Tron 任务，见 disable_chain_auto_collect。
+        chains = list(queryset)
+        cancelled = sum(disable_chain_auto_collect(chain) for chain in chains)
+        self.message_user(
+            request,
+            _("已关闭 %(count)d 条链的平台自动归集，终止未广播任务 %(cancelled)d 笔")
+            % {"count": len(chains), "cancelled": cancelled},
+            level=messages.SUCCESS,
+        )
+
+    @display(
+        description=_("平台自动归集"),
+        ordering="auto_collect_enabled",
+        label={"on": "success", "off": "warning"},
+    )
+    def display_auto_collect(self, obj: Chain) -> tuple:
+        if obj.auto_collect_enabled:
+            return ("on", _("开启"))
+        return ("off", _("商户手动"))
+
+    @display(description=_("平台自动归集"))
+    def display_auto_collect_text(self, obj: Chain) -> str:
+        return self.display_auto_collect(obj)[1]
+
     @staticmethod
     def scan_gap(obj: Chain) -> int:
         return max(obj.latest_block_number - obj.scan_cursor_block, 0)
@@ -218,9 +268,12 @@ class ChainAdmin(ModelAdmin):
                     "code",
                     "sort_order",
                     "active",
+                    "display_auto_collect_text",
                 ),
                 "description": _(
                     "链类型、原生币与区块确认数由链代码对应的内置 spec 决定，不在后台维护。"
+                    "平台自动归集在列表页用「开启 / 关闭所选链的平台自动归集」切换：关闭后"
+                    "平台热钱包不再代付本链合约部署与归集，由商户在商户中心自行归集。"
                 ),
             },
         ),
