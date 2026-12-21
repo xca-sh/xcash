@@ -298,6 +298,10 @@ Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If Xcash saves you money, consider giving it a ⭐ — it helps other merchants find the project.
 
+## Acknowledgements
+
+Thanks to the [LINUX DO](https://linux.do/) community for supporting and discussing open-source projects.
+
 ## License
 
 [MIT](LICENSE)

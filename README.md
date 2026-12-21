@@ -297,6 +297,10 @@ git pull && ./scripts/upgrade.sh
 
 如果 Xcash 帮你省了钱，欢迎点一个 ⭐——这能让更多商户发现这个项目。
 
+## 致谢
+
+感谢 [LINUX DO](https://linux.do/) 社区对开源项目的支持与交流。
+
 ## License
 
 [MIT](LICENSE)
