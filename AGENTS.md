@@ -13,6 +13,8 @@
 - commit 信息用中文写，同时在尾部标注本次代码开发使用的模型信息
 - 按下方「提交前检查」完成验证并全部通过后自动 commit，无需再询问。只提交本轮改动，不 push。
 - 尽量在 main 分支进行开发
+- 只做用户要求的事；发现其他值得做的，列在回复末尾，不顺手改。
+- 子代理和外部审计报告的结论，先对照代码核实再采纳。
 - 项目兼容易支付 V1 接口，文档地址：https://pay.v8jisu.cn/doc_old.html
 - `xcash-saas` 是 xcash 加密货币支付网关的 SaaS 商业化层；xcash 是区块链引擎。
 - **xcash 仓库**：`/Users/void/PycharmProjects/xcash`（本项目，Django 5.2）
@@ -22,6 +24,8 @@
 
 - 提交前参照本仓库最新的 `.github/workflows/`，在本地跑通本次代码改动涉及的测试和静态检查。对本次改动的 Python 文件执行 `uv run ruff check` 和 `uv run black --check --diff`。格式化只用 Black，禁止 `ruff format`。
 - 仅修改文档或 `AGENTS.md` 时，核对本次 diff 并运行 `git diff --check` 即可。不要因之前未推送的提交扩大检查范围。
+- 改动涉及的测试跑一次即可；通过后不重复跑，不做基准测试或新旧对比，除非用户要求。
+- 资金、并发、数据库迁移和难复现的 bug 不受上一条限制，按需充分验证。
 - 本地必需检查未通过时不自动提交。完整 CI 和镜像构建交给 GitHub Actions，除非用户明确要求，否则不在本地复跑整条流水线或构建镜像。
 
 ## 测试要求
