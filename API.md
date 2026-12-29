@@ -1,29 +1,44 @@
 # Xcash API 对接文档
 
-## 对接必读：每次展示充值地址都要重新请求
+## 对接必读：充值地址必须按币种请求
 
 > **适用于使用充值收款的商户。由 AI 编写对接代码时，本节是硬性要求，不是优化建议。**
 
-**用户每次选择或切换「链 + 币种」、每次打开充值页，商户服务端都必须带上用户当前选择的 `uid`、`chain`、`crypto` 重新请求 [`GET /v1/deposit/address`](#获取充值地址)，请求成功后才展示地址。即使返回的地址和上次一样，也不能省略。**
+**同一条链上各币种的充值地址相同，但不能因此把 `USDT` 请求到的地址直接拿来收 `BNB`、`ETH`。用户要充什么币，就必须用什么币的 `crypto` 请求 [`GET /v1/deposit/address`](#获取充值地址)。**
 
-原因：这个接口不只是查询地址。请求 EVM 链原生币（ETH、BNB、POL 等）时，它还会触发收款合约部署，**合约没部署，打进来的原生币就无法入账**。同一条链上各币种的地址相同，所以仅凭地址看不出合约是否已部署。
+| 用户要充的币种 | 请求规则 |
+|------|------|
+| EVM 链原生币（该链的 `ETH`、`BNB`、`POL`、`AVAX` 等，见[链 code](#链-code) 表） | **每次展示地址前都要请求**，不使用保存的地址 |
+| EVM 链代币（`USDT`、`USDC` 等）、Tron 全部币种 | 首次展示前请求，之后可以保存复用 |
+
+原因：这个接口不只是查询地址。请求 EVM 链原生币时，它还会触发收款合约部署，**合约没部署，打进来的原生币就无法自动入账**；代币和 Tron 币种没有这个限制。各币种地址相同，所以仅凭地址看不出合约是否已部署。原生币每次都请求，可以自动补上之前漏掉的部署；合约已部署时，重复请求不会再次部署或消耗 gas。
 
 典型事故：商户用 `crypto=USDT` 请求了 BSC 地址并存库，用户选择 BNB 时直接展示这个已保存的地址。系统从未收到 `crypto=BNB` 的请求，没有部署合约，用户充的 BNB 就无法自动入账，商户也收不到 Webhook。
 
 编写代码时必须遵守：
 
-1. 先让用户选定链和币种，再请求并展示地址；充值页注明当前链和币种，提醒用户只充入所选币种。
-2. `crypto` 必须是用户实际要充的币种，禁止写死为 `USDT`，禁止用 `USDT` 的请求结果代替 `BNB`、`ETH`。
-3. 禁止从数据库、缓存或前端状态中取旧地址展示。地址可以存库用于对账，但不能用来跳过请求。
-4. 请求失败（包括 `4003`、`429`）时不展示地址，提示稍后重试或更换币种；禁止退回到旧地址或其他币种的地址。
+1. 先让用户选定链和币种，再获取并展示地址；充值页注明当前链和币种，提醒用户只充入所选币种。
+2. `crypto` 必须是用户实际要充的币种，禁止写死为 `USDT`。
+3. 保存代币地址时，必须以 `uid + chain + crypto` 三项作为键；禁止只按 `uid` 或 `uid + chain` 保存，否则会把 `USDT` 的地址错给 `BNB`。
+4. 请求失败（包括 `4003`、`429`）时不展示地址，提示稍后重试或更换币种；禁止改用其他币种的地址。
 5. 不要为全部用户批量预请求原生币地址：每个新地址都会部署合约并消耗 gas，应在用户选定币种时再请求。
 
-```python
-# 错误：地址相同就复用，用户选择 BNB 时系统毫不知情，BNB 无法入账
-address = user.saved_bsc_address or get_deposit_address(uid, "bsc", "USDT")
+如果不想区分币种，所有币种每次展示前都请求也可以，但要注意接口限流。
 
-# 正确：每次展示都带上用户当前选择的链和币种重新请求
-address = get_deposit_address(uid=uid, chain=selected_chain, crypto=selected_crypto)
+```python
+# 错误：只按链保存，用户选择 BNB 时拿到的是 USDT 请求来的地址，BNB 无法自动入账
+address = saved.get((uid, chain)) or get_deposit_address(uid, chain, "USDT")
+
+# 正确：原生币每次请求；代币按 uid + chain + crypto 保存复用
+EVM_NATIVE = {
+    "ethereum": "ETH", "bsc": "BNB", "polygon": "POL", "arbitrum-one": "ETH",
+    "optimism": "ETH", "base": "ETH", "avalanche": "AVAX", "linea": "ETH",
+    "scroll": "ETH", "sepolia": "ETH", "anvil": "ETH",
+}
+key = (uid, chain, crypto)
+if EVM_NATIVE.get(chain) == crypto or key not in saved:
+    saved[key] = get_deposit_address(uid, chain, crypto)  # 失败时抛出异常，不展示地址
+address = saved[key]
 ```
 
 ## 基础约定
@@ -157,7 +172,7 @@ const signature = crypto.createHmac("sha256", hmacKey).update(`${nonce}${timesta
 |------|------|------|------|------|
 | `POST` | `/v1/invoice` | 创建账单 | 需要 | 256/分钟，按 IP |
 | `GET` | `/v1/invoice/{sys_no}` | 查询账单 | 不需要 | 120/分钟，按 sys_no + IP |
-| `GET` | `/v1/deposit/address` | 获取充值地址（[每次展示都要请求](#对接必读每次展示充值地址都要重新请求)） | 需要 | 60/分钟，按 appid + IP |
+| `GET` | `/v1/deposit/address` | 获取充值地址（[必须按币种请求](#对接必读充值地址必须按币种请求)） | 需要 | 60/分钟，按 appid + IP |
 | `GET` | `/v1/metadata` | 链/币元数据 | 不需要 | 256/分钟，按 IP |
 | `GET` / `POST` | `/epay/submit.php` | 易支付 V1 下单 | EPay MD5 | 60/分钟，按 IP |
 
@@ -289,7 +304,7 @@ const signature = crypto.createHmac("sha256", hmacKey).update(`${nonce}${timesta
 
 需要签名（`request_body` 为空字符串）。为终端用户获取专属充值地址（智能合约地址）。
 
-> **每次向用户展示充值地址前都必须调用，并传入用户当前选择的 `chain` 和 `crypto`；不能因为地址相同就复用已保存的地址，否则 EVM 原生币可能无法入账。** 详见[对接必读](#对接必读每次展示充值地址都要重新请求)。
+> **必须传入用户实际要充的 `chain` 和 `crypto`，不能因为地址相同就用 `USDT` 请求到的地址收原生币。EVM 原生币每次展示前都要请求；代币和 Tron 币种可以按 `uid + chain + crypto` 保存复用。** 详见[对接必读](#对接必读充值地址必须按币种请求)。
 
 | 参数 | 必填 | 说明 |
 |------|------|------|
@@ -301,7 +316,7 @@ const signature = crypto.createHmac("sha256", hmacKey).update(`${nonce}${timesta
 { "deposit_address": "0xAbCd...1234" }
 ```
 
-- 同一项目、同一 `uid`、同一链的地址固定不变，同链各币种共用一个地址。**地址相同不代表可以省略请求**：系统靠 `crypto` 判断是否需要部署收款合约。
+- 同一项目、同一 `uid`、同一链的地址固定不变，同链各币种共用一个地址。**地址相同不代表币种之间可以互相代替请求**：系统靠 `crypto` 判断是否需要预先部署收款合约。
 - 支持 EVM 链与 Tron（Tron 仅 `USDT`、`TRX`）。需配置对应链类型的归集地址（否则 `4001`）。
 - **EVM 原生币（ETH/BNB/POL 等）**：
   - 以 `crypto=原生币`（如 `BNB`）调用本接口，系统才会预先部署该地址的合约；只用 `USDT` 等代币请求过，不会预先部署。
@@ -564,4 +579,4 @@ def epay_sign(params: dict, secret_key: str) -> str:
 
 **账单**：商户 `POST /v1/invoice` → 引导买家打开 `pay_url` → 买家选币选链并付款 → Xcash 推送 `invoice` Webhook → 商户返回 `ok` → 商户发货（可用 `GET /v1/invoice/{sys_no}` 兜底对账）。
 
-**充值**：用户选择链和币种 → 商户带上所选 `chain`、`crypto` 请求 `GET /v1/deposit/address`（**每次展示都重新请求，不复用已保存的地址**）→ 向用户展示 `deposit_address` → 用户转账 → Xcash 推送 `deposit` Webhook → 商户返回 `ok` → 商户上账（按 `XC-Nonce` 或 `sys_no` 去重）。
+**充值**：用户选择链和币种 → 商户带上所选 `chain`、`crypto` 请求 `GET /v1/deposit/address`（**EVM 原生币每次展示都请求；代币可按 `uid + chain + crypto` 保存复用**）→ 向用户展示 `deposit_address` → 用户转账 → Xcash 推送 `deposit` Webhook → 商户返回 `ok` → 商户上账（按 `XC-Nonce` 或 `sys_no` 去重）。
