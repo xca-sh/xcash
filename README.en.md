@@ -82,6 +82,8 @@ The [deployment guide](#deployment-guide) below covers every step; how it works 
 - **Invoice payments** — each transaction creates a fixed-amount, time-limited invoice that completes when the buyer pays. Ideal for e-commerce checkout and subscription billing. Supports both direct-to-wallet and smart-contract collection, and ships with a buyer-facing payment page in Chinese, English and Russian.
 - **Deposits** — every user gets a dedicated deposit address. Users transfer in whenever they like and are credited after block confirmation, with no order to create. Ideal for wallets, trading platforms, and any business that maintains user balances.
 
+  > **Required reading before you integrate (AI coding assistants included)**: all coins on the same chain share one deposit address, but you must still call the API again with the user's currently selected chain and coin every time you show an address. Never reuse a saved address, or native coins such as ETH and BNB may not be credited. See [API.md](API.md#对接必读每次展示充值地址都要重新请求) (in Chinese).
+
 ![Xcash payment page](xcash/static/xcash-pay-page-en.png)
 
 ## AML risk screening (optional)
