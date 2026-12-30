@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Xcash 1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 10:46+0800\n"
+"POT-Creation-Date: 2026-12-30 15:37+0800\n"
 "PO-Revision-Date: 2025-09-27 02:10+0000\n"
 "Last-Translator: AI Translator <translate@xcash.com>\n"
 "Language-Team: English <team@xcash.com>\n"
@@ -54,7 +54,7 @@ msgstr "Системный кошелек"
 msgid "运行参数"
 msgstr "Параметры работы"
 
-#: config/settings/unfold.py:149 xcash/chains/models.py:936
+#: config/settings/unfold.py:149 xcash/chains/models.py:937
 #: xcash/deposits/admin.py:122 xcash/invoices/models.py:62
 #: xcash/invoices/models.py:296 xcash/invoices/models.py:813
 #: xcash/projects/admin.py:392 xcash/projects/apps.py:8
@@ -68,7 +68,7 @@ msgstr "Проект"
 msgid "项目列表"
 msgstr "Список проектов"
 
-#: config/settings/unfold.py:158 xcash/chains/models.py:943
+#: config/settings/unfold.py:158 xcash/chains/models.py:944
 #: xcash/deposits/models.py:12 xcash/projects/models.py:382
 msgid "客户"
 msgstr "Клиент"
@@ -147,7 +147,7 @@ msgid "货币"
 msgstr "Валюта"
 
 #: config/settings/unfold.py:265 xcash/chains/admin.py:531
-#: xcash/chains/models.py:1568 xcash/currencies/admin.py:85
+#: xcash/chains/models.py:1569 xcash/currencies/admin.py:85
 #: xcash/currencies/models.py:64 xcash/currencies/models.py:257
 #: xcash/invoices/admin.py:353 xcash/invoices/models.py:326
 msgid "加密货币"
@@ -203,7 +203,7 @@ msgid "原始响应"
 msgstr "Исходный ответ"
 
 #: xcash/aml/admin.py:98 xcash/chains/admin.py:625 xcash/chains/models.py:93
-#: xcash/chains/models.py:731 xcash/chains/models.py:1576
+#: xcash/chains/models.py:732 xcash/chains/models.py:1577
 #: xcash/currencies/admin.py:90 xcash/evm/admin.py:211 xcash/evm/admin.py:215
 #: xcash/tron/admin.py:138 xcash/tron/admin.py:142
 msgid "类型"
@@ -223,15 +223,15 @@ msgid "地址 / 哈希"
 msgstr "Адрес / Хеш"
 
 #: xcash/aml/admin.py:139 xcash/chains/admin.py:402 xcash/chains/admin.py:406
-#: xcash/chains/models.py:552 xcash/chains/models.py:572
-#: xcash/chains/models.py:573 xcash/invoices/models.py:71
+#: xcash/chains/models.py:553 xcash/chains/models.py:573
+#: xcash/chains/models.py:574 xcash/invoices/models.py:71
 msgid "地址"
 msgstr "Адрес"
 
 #: xcash/aml/admin.py:143 xcash/aml/models.py:54 xcash/chains/admin.py:515
 #: xcash/chains/admin.py:547 xcash/chains/admin.py:629
-#: xcash/chains/admin.py:633 xcash/chains/models.py:672
-#: xcash/chains/models.py:736 xcash/deposits/admin.py:173
+#: xcash/chains/admin.py:633 xcash/chains/models.py:673
+#: xcash/chains/models.py:737 xcash/deposits/admin.py:173
 msgid "交易哈希"
 msgstr "Хеш транзакции"
 
@@ -275,8 +275,8 @@ msgstr "Ошибка запроса"
 msgid "数据来源"
 msgstr "Источник данных"
 
-#: xcash/aml/models.py:51 xcash/chains/admin.py:474 xcash/chains/models.py:1602
-#: xcash/chains/models.py:1603
+#: xcash/aml/models.py:51 xcash/chains/admin.py:474 xcash/chains/models.py:1603
+#: xcash/chains/models.py:1604
 msgid "转账"
 msgstr "Перевод"
 
@@ -306,10 +306,10 @@ msgstr "Сводка ошибок"
 msgid "查询完成时间"
 msgstr "Время завершения запроса"
 
-#: xcash/aml/models.py:73 xcash/chains/models.py:126 xcash/chains/models.py:560
-#: xcash/chains/models.py:679 xcash/chains/models.py:745
-#: xcash/chains/models.py:969 xcash/chains/models.py:1191
-#: xcash/chains/models.py:1598 xcash/core/models.py:166
+#: xcash/aml/models.py:73 xcash/chains/models.py:126 xcash/chains/models.py:561
+#: xcash/chains/models.py:680 xcash/chains/models.py:746
+#: xcash/chains/models.py:970 xcash/chains/models.py:1192
+#: xcash/chains/models.py:1599 xcash/core/models.py:166
 #: xcash/core/models.py:226 xcash/deposits/admin.py:177 xcash/evm/models.py:63
 #: xcash/invoices/models.py:78 xcash/invoices/models.py:381
 #: xcash/invoices/models.py:824 xcash/invoices/models.py:927
@@ -318,8 +318,8 @@ msgstr "Время завершения запроса"
 msgid "创建时间"
 msgstr "Время создания"
 
-#: xcash/aml/models.py:74 xcash/chains/models.py:746
-#: xcash/chains/models.py:1139 xcash/chains/models.py:1192
+#: xcash/aml/models.py:74 xcash/chains/models.py:747
+#: xcash/chains/models.py:1140 xcash/chains/models.py:1193
 #: xcash/core/models.py:167 xcash/core/models.py:227
 #: xcash/invoices/models.py:382 xcash/invoices/models.py:825
 #: xcash/invoices/models.py:928
@@ -411,9 +411,9 @@ msgstr "Вручную мерчантом"
 
 #: xcash/chains/admin.py:218 xcash/chains/admin.py:535
 #: xcash/chains/models.py:156 xcash/chains/models.py:157
-#: xcash/chains/models.py:670 xcash/chains/models.py:728
-#: xcash/chains/models.py:927 xcash/chains/models.py:1103
-#: xcash/chains/models.py:1176 xcash/chains/models.py:1552
+#: xcash/chains/models.py:671 xcash/chains/models.py:729
+#: xcash/chains/models.py:928 xcash/chains/models.py:1104
+#: xcash/chains/models.py:1177 xcash/chains/models.py:1553
 #: xcash/currencies/models.py:263 xcash/invoices/admin.py:357
 #: xcash/invoices/models.py:333
 #: xcash/templates/admin/core/systemwallet/change_form.html:81
@@ -483,14 +483,14 @@ msgstr ""
 
 #: xcash/chains/admin.py:300
 msgid ""
-"RPC 可留空，默认使用 TronGrid；填写兼容 TronGrid HTTP 接口的第三方节点地址后"
-"改用该节点，且不会向其发送 Tron API Key。启用 Tron 链始终需要填写 Tron API "
-"Key。"
+"RPC 可留空，默认使用 TronGrid；填写第三方节点地址后改用该节点（须兼容 "
+"TronGrid HTTP 接口，且同一地址支持 eth_getLogs），且不会向其发送 Tron API "
+"Key。启用 Tron 链始终需要填写 Tron API Key。"
 msgstr ""
 "RPC можно не указывать: по умолчанию используется TronGrid. Если указать "
-"сторонний узел, совместимый с HTTP API TronGrid, будет использоваться он, а "
-"Tron API Key ему не передаётся. Для включения сети Tron ключ Tron API Key "
-"обязателен всегда."
+"сторонний узел (он должен быть совместим с HTTP API TronGrid и поддерживать "
+"eth_getLogs по тому же адресу), будет использоваться он, а Tron API Key ему "
+"не передаётся. Для включения сети Tron ключ Tron API Key обязателен всегда."
 
 #: xcash/chains/admin.py:332
 msgid ""
@@ -510,8 +510,8 @@ msgstr "Количество производных адресов"
 msgid "支持按地址搜索"
 msgstr "Поиск по адресу поддерживается"
 
-#: xcash/chains/admin.py:410 xcash/chains/models.py:554
-#: xcash/chains/models.py:929
+#: xcash/chains/admin.py:410 xcash/chains/models.py:555
+#: xcash/chains/models.py:930
 msgid "用途"
 msgstr "Назначение"
 
@@ -543,7 +543,7 @@ msgstr "Позиция в блокчейне"
 msgid "付款 → 收款"
 msgstr "Отправка → Получение"
 
-#: xcash/chains/admin.py:527 xcash/chains/models.py:1573
+#: xcash/chains/admin.py:527 xcash/chains/models.py:1574
 msgid "数量"
 msgstr "Сумма"
 
@@ -552,14 +552,14 @@ msgid "付款地址"
 msgstr "Адрес отправителя"
 
 #: xcash/chains/admin.py:543 xcash/chains/admin.py:716
-#: xcash/chains/admin.py:720 xcash/chains/models.py:950
-#: xcash/chains/models.py:1005 xcash/chains/models.py:1101
-#: xcash/chains/models.py:1174 xcash/invoices/admin.py:98
+#: xcash/chains/admin.py:720 xcash/chains/models.py:951
+#: xcash/chains/models.py:1006 xcash/chains/models.py:1102
+#: xcash/chains/models.py:1175 xcash/invoices/admin.py:98
 #: xcash/invoices/admin.py:133
 msgid "收款地址"
 msgstr "Адрес получателя"
 
-#: xcash/chains/admin.py:551 xcash/chains/models.py:1556
+#: xcash/chains/admin.py:551 xcash/chains/models.py:1557
 msgid "区块哈希"
 msgstr "Хэш блока"
 
@@ -569,7 +569,7 @@ msgid "归属"
 msgstr "Принадлежность"
 
 #: xcash/chains/admin.py:568 xcash/chains/admin.py:637
-#: xcash/chains/models.py:741 xcash/chains/models.py:1594
+#: xcash/chains/models.py:742 xcash/chains/models.py:1595
 #: xcash/core/admin.py:98 xcash/deposits/admin.py:106
 #: xcash/deposits/admin.py:117 xcash/evm/admin.py:204 xcash/evm/admin.py:221
 #: xcash/invoices/admin.py:277 xcash/invoices/models.py:371
@@ -583,7 +583,7 @@ msgid "支持按交易哈希或发送地址搜索"
 msgstr "Поиск по хэшу транзакции или адресу отправки"
 
 #: xcash/chains/admin.py:613 xcash/chains/admin.py:617
-#: xcash/chains/models.py:721 xcash/chains/models.py:1570
+#: xcash/chains/models.py:722 xcash/chains/models.py:1571
 #: xcash/evm/admin.py:229 xcash/evm/admin.py:233 xcash/evm/models.py:42
 #: xcash/tron/admin.py:158 xcash/tron/admin.py:162 xcash/tron/models.py:62
 msgid "发送地址"
@@ -731,239 +731,239 @@ msgstr "Последняя ошибка сканирования"
 msgid "最近扫描错误时间"
 msgstr "Время последней ошибки сканирования"
 
-#: xcash/chains/models.py:369
+#: xcash/chains/models.py:370
 #, python-format
 msgid "RPC 连接失败：%(err)s"
 msgstr "Ошибка подключения к RPC: %(err)s"
 
-#: xcash/chains/models.py:375
+#: xcash/chains/models.py:376
 #, python-format
 msgid "RPC chain_id 与所选链不匹配：期望 %(expected)s，实际 %(actual)s"
 msgstr ""
 "chain_id RPC не совпадает с выбранной сетью: ожидалось %(expected)s, "
 "получено %(actual)s"
 
-#: xcash/chains/models.py:415
+#: xcash/chains/models.py:416
 msgid "热钱包"
 msgstr "Горячий кошелек"
 
-#: xcash/chains/models.py:427
+#: xcash/chains/models.py:428
 msgid "加密助记词"
 msgstr "Зашифрованная мнемоническая фраза"
 
-#: xcash/chains/models.py:430 xcash/chains/models.py:431
-#: xcash/chains/models.py:550
+#: xcash/chains/models.py:431 xcash/chains/models.py:432
+#: xcash/chains/models.py:551
 msgid "钱包"
 msgstr "Кошелек"
 
-#: xcash/chains/models.py:553 xcash/invoices/admin.py:138
+#: xcash/chains/models.py:554 xcash/invoices/admin.py:138
 #: xcash/invoices/models.py:65
 #: xcash/templates/admin/core/systemwallet/change_form.html:34
 msgid "链类型"
 msgstr "Тип сети"
 
-#: xcash/chains/models.py:556
+#: xcash/chains/models.py:557
 msgid "BIP44 账户层级"
 msgstr "Уровень аккаунта BIP44"
 
-#: xcash/chains/models.py:558
+#: xcash/chains/models.py:559
 msgid "地址索引"
 msgstr "Индекс адреса"
 
-#: xcash/chains/models.py:632
+#: xcash/chains/models.py:633
 msgid "🏦 VaultSlot 部署"
 msgstr "🏦 Развертывание VaultSlot"
 
-#: xcash/chains/models.py:633
+#: xcash/chains/models.py:634
 msgid "💰 VaultSlot 归集"
 msgstr "💰 Сбор VaultSlot"
 
-#: xcash/chains/models.py:639
+#: xcash/chains/models.py:640
 msgid "未归类"
 msgstr "Без категории"
 
-#: xcash/chains/models.py:640
+#: xcash/chains/models.py:641
 msgid "💳 账单收款"
 msgstr "💳 Оплата счетов"
 
-#: xcash/chains/models.py:641
+#: xcash/chains/models.py:642
 msgid "💰 充值收款"
 msgstr "💰 Зачисление депозитов"
 
-#: xcash/chains/models.py:645
+#: xcash/chains/models.py:646
 msgid "待提交"
 msgstr "Ожидает отправки"
 
-#: xcash/chains/models.py:646
+#: xcash/chains/models.py:647
 msgid "已提交"
 msgstr "Отправлено"
 
-#: xcash/chains/models.py:647 xcash/webhooks/admin.py:316
+#: xcash/chains/models.py:648 xcash/webhooks/admin.py:316
 #: xcash/webhooks/models.py:126
 msgid "成功"
 msgstr "Успешно"
 
-#: xcash/chains/models.py:648 xcash/webhooks/admin.py:316
+#: xcash/chains/models.py:649 xcash/webhooks/admin.py:316
 msgid "失败"
 msgstr "Ошибка"
 
-#: xcash/chains/models.py:662 xcash/chains/models.py:767
-#: xcash/chains/models.py:1189 xcash/evm/models.py:76
+#: xcash/chains/models.py:663 xcash/chains/models.py:768
+#: xcash/chains/models.py:1190 xcash/evm/models.py:76
 msgid "链上任务"
 msgstr "Ончейн-задача"
 
-#: xcash/chains/models.py:673
+#: xcash/chains/models.py:674
 msgid "版本"
 msgstr "Версия"
 
-#: xcash/chains/models.py:675 xcash/tron/models.py:74
+#: xcash/chains/models.py:676 xcash/tron/models.py:74
 msgid "过期时间(ms)"
 msgstr "Время истечения (мс)"
 
-#: xcash/chains/models.py:693
+#: xcash/chains/models.py:694
 msgid "交易哈希历史"
 msgstr "История хешей транзакций"
 
-#: xcash/chains/models.py:703
+#: xcash/chains/models.py:704
 msgid "TxHash.chain 必须与 TxTask.chain 保持一致。"
 msgstr "TxHash.chain должен совпадать с TxTask.chain."
 
-#: xcash/chains/models.py:916 xcash/deposits/apps.py:8
+#: xcash/chains/models.py:917 xcash/deposits/apps.py:8
 #: xcash/deposits/models.py:29 xcash/deposits/models.py:30
 msgid "充值收款"
 msgstr "Сбор пополнений"
 
-#: xcash/chains/models.py:917 xcash/invoices/apps.py:8
+#: xcash/chains/models.py:918 xcash/invoices/apps.py:8
 #: xcash/invoices/models.py:386 xcash/invoices/models.py:387
 #: xcash/invoices/models.py:900
 msgid "账单收款"
 msgstr "Сбор по счетам"
 
-#: xcash/chains/models.py:946
+#: xcash/chains/models.py:947
 msgid "账单槽位序号"
 msgstr "Порядковый номер слота счета"
 
-#: xcash/chains/models.py:951
+#: xcash/chains/models.py:952
 msgid "CREATE2 Salt"
 msgstr "CREATE2 Salt"
 
-#: xcash/chains/models.py:958
+#: xcash/chains/models.py:959
 msgid "部署交易任务"
 msgstr "Задача транзакции развертывания"
 
-#: xcash/chains/models.py:961
+#: xcash/chains/models.py:962
 msgid "是否已部署"
 msgstr "Развернуто"
 
-#: xcash/chains/models.py:963
+#: xcash/chains/models.py:964
 msgid "链上观测到该 VaultSlot 合约 code。"
 msgstr "В блокчейне обнаружен байт-код контракта VaultSlot."
 
-#: xcash/chains/models.py:966
+#: xcash/chains/models.py:967
 msgid "是否收到过资金"
 msgstr "Поступали ли средства"
 
-#: xcash/chains/models.py:1107 xcash/chains/models.py:1180
+#: xcash/chains/models.py:1108 xcash/chains/models.py:1181
 msgid "币种"
 msgstr "Валюта"
 
-#: xcash/chains/models.py:1110
+#: xcash/chains/models.py:1111
 msgid "链上最小单位余额"
 msgstr "Баланс в минимальных единицах блокчейна"
 
-#: xcash/chains/models.py:1116
+#: xcash/chains/models.py:1117
 #: xcash/templates/admin/core/systemwallet/change_form.html:83
 msgid "余额"
 msgstr "Баланс"
 
-#: xcash/chains/models.py:1122 xcash/deposits/models.py:20
+#: xcash/chains/models.py:1123 xcash/deposits/models.py:20
 #: xcash/invoices/models.py:356
 msgid "价值(USD)"
 msgstr "Стоимость (USD)"
 
-#: xcash/chains/models.py:1128
+#: xcash/chains/models.py:1129
 msgid "同步区块"
 msgstr "Блок синхронизации"
 
-#: xcash/chains/models.py:1132
+#: xcash/chains/models.py:1133
 msgid "同步时间"
 msgstr "Время синхронизации"
 
-#: xcash/chains/models.py:1134
+#: xcash/chains/models.py:1135
 msgid "最近触发交易"
 msgstr "Последняя инициированная транзакция"
 
-#: xcash/chains/models.py:1149
+#: xcash/chains/models.py:1150
 msgid "收款地址余额"
 msgstr "Баланс адреса для сбора средств"
 
-#: xcash/chains/models.py:1159
+#: xcash/chains/models.py:1160
 msgid "余额所属链必须与 VaultSlot.chain 一致。"
 msgstr "Цепь баланса должна совпадать с VaultSlot.chain."
 
-#: xcash/chains/models.py:1182
+#: xcash/chains/models.py:1183
 msgid "计划执行时间"
 msgstr "Запланированное время выполнения"
 
-#: xcash/chains/models.py:1203
+#: xcash/chains/models.py:1204
 msgid "收款地址归集计划"
 msgstr "План сбора средств на адрес"
 
-#: xcash/chains/models.py:1520
+#: xcash/chains/models.py:1521
 msgid "充值收款地址"
 msgstr "Адрес для приема пополнений"
 
-#: xcash/chains/models.py:1527 xcash/invoices/models.py:344
+#: xcash/chains/models.py:1528 xcash/invoices/models.py:344
 msgid "账单收款地址"
 msgstr "Адрес для оплаты счета"
 
-#: xcash/chains/models.py:1532
+#: xcash/chains/models.py:1533
 msgid "确认中"
 msgstr "Подтверждается"
 
-#: xcash/chains/models.py:1533
+#: xcash/chains/models.py:1534
 msgid "已确认"
 msgstr "Подтверждено"
 
-#: xcash/chains/models.py:1537
+#: xcash/chains/models.py:1538
 msgid "完全"
 msgstr "Полный"
 
-#: xcash/chains/models.py:1538
+#: xcash/chains/models.py:1539
 msgid "快速"
 msgstr "Быстрый"
 
-#: xcash/chains/models.py:1554
+#: xcash/chains/models.py:1555
 msgid "区块高度"
 msgstr "Высота блока"
 
-#: xcash/chains/models.py:1559 xcash/common/fields.py:24
+#: xcash/chains/models.py:1560 xcash/common/fields.py:24
 msgid "哈希"
 msgstr "Хеш"
 
-#: xcash/chains/models.py:1561
+#: xcash/chains/models.py:1562
 msgid "交易内事件序号"
 msgstr "Индекс события в транзакции"
 
-#: xcash/chains/models.py:1564
+#: xcash/chains/models.py:1565
 msgid "同一笔链上交易内第几条入账事件；旧数据或手工记录可为空。"
 msgstr ""
 "Порядковый номер события зачисления в рамках одной ончейн-транзакции; для "
 "старых данных или записей вручную может быть пустым."
 
-#: xcash/chains/models.py:1571
+#: xcash/chains/models.py:1572
 msgid "目的地址"
 msgstr "Адрес назначения"
 
-#: xcash/chains/models.py:1572
+#: xcash/chains/models.py:1573
 msgid "数值"
 msgstr "Сумма"
 
-#: xcash/chains/models.py:1584
+#: xcash/chains/models.py:1585
 msgid "确认模式"
 msgstr "Режим подтверждения"
 
-#: xcash/chains/models.py:1586
+#: xcash/chains/models.py:1587
 msgid ""
 "当前仅 Invoice 业务根据 fast_confirm_threshold 动态设置 QUICK/FULL；Deposit "
 "始终使用默认 FULL，走完整区块确认流程。"
@@ -972,15 +972,15 @@ msgstr ""
 "QUICK/FULL на основе fast_confirm_threshold; для Deposit всегда используется "
 "значение по умолчанию FULL, проходя полный процесс подтверждения блоков."
 
-#: xcash/chains/models.py:1589
+#: xcash/chains/models.py:1590
 msgid "时间戳"
 msgstr "Метка времени"
 
-#: xcash/chains/models.py:1590
+#: xcash/chains/models.py:1591
 msgid "日期"
 msgstr "Дата"
 
-#: xcash/chains/models.py:1597
+#: xcash/chains/models.py:1598
 msgid "处理时间"
 msgstr "Время обработки"
 

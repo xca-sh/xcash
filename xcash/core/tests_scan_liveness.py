@@ -14,6 +14,7 @@ from chains.models import Transfer
 from chains.runner import ChainLoop
 from chains.tests_fixtures import make_evm_chain
 from chains.tests_fixtures import make_tron_chain
+from chains.tests_fixtures import serve_tron_blocks
 from currencies.models import Crypto
 from currencies.models import CryptoOnChain
 from evm.scanner.rpc import EvmScannerRpcError
@@ -113,7 +114,7 @@ class ScanLivenessTests(TestCase):
         chain = self.make_scan_case(tron=True)
         client = client_cls.return_value
         client.get_latest_solid_block_number.side_effect = range(200, 205)
-        client.get_transaction_infos_by_block.side_effect = TronClientError("down")
+        client.get_solid_blocks.side_effect = TronClientError("down")
         for _ in range(5):
             self.run_round(chain)
         self.assertEqual(dispatch.call_count, 5)
@@ -155,12 +156,12 @@ class ScanLivenessTests(TestCase):
         chain = self.make_scan_case(tron=True)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 200
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
         self.run_round(chain, expired_budget=True)
         dispatch.assert_called_once_with(chain)
         self.assert_scan_failed(
             chain=chain,
-            scanned_block=101,
+            scanned_block=110,
             error="ScanRoundBudgetExceeded",
         )
 

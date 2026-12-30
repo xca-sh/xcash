@@ -52,6 +52,8 @@ from chains.models import VaultSlotCollectSchedule
 from chains.models import VaultSlotUsage
 from chains.models import Wallet
 from chains.tests_fixtures import make_tron_chain
+from chains.tests_fixtures import serve_tron_blocks
+from chains.tests_fixtures import tron_block_id
 from currencies.models import Crypto
 from currencies.models import CryptoOnChain
 from currencies.models import Fiat
@@ -658,22 +660,103 @@ class TronHttpClientTests(SimpleTestCase):
         self.assertEqual(call_kwargs["json"], {"id_or_num": "123456", "detail": False})
 
     @patch("tron.client.http_client.post")
-    def test_get_solid_block_id_reuses_cached_full_block(self, post_mock):
-        # 同一客户端已为原生扫描下载过整块时，取 blockID 不再发请求。
-        post_mock.return_value.json.return_value = {
-            "blockID": "B" * 64,
-            "transactions": [],
-        }
-        post_mock.return_value.raise_for_status.return_value = None
+    def test_get_solid_blocks_requires_exact_range(self, post_mock):
+        # 节点落后会少返回块、对未来区间甚至会返回区间外的块，且都不报错；块号与请求
+        # 区间不逐一相等就必须抛错，否则缺的块会被当作已扫过而永久漏账。
+        def payload(*numbers):
+            return {
+                "block": [
+                    {"block_header": {"raw_data": {"number": number}}}
+                    for number in numbers
+                ]
+            }
+
         client = TronHttpClient(
             chain=SimpleNamespace(code="tron-mainnet", tron_api_key="")
         )
+        post_mock.return_value.json.return_value = payload(12, 10, 11)
+        blocks = client.get_solid_blocks(from_block=10, to_block=12)
 
-        client.get_solid_block(block_number=123456)
-        block_id = client.get_solid_block_id(block_number=123456)
+        self.assertEqual(
+            [block["block_header"]["raw_data"]["number"] for block in blocks],
+            [10, 11, 12],
+        )
+        self.assertEqual(
+            post_mock.call_args.args[0],
+            "https://api.trongrid.io/walletsolidity/getblockbylimitnext",
+        )
+        self.assertEqual(
+            post_mock.call_args.kwargs["json"], {"startNum": 10, "endNum": 13}
+        )
 
-        self.assertEqual(block_id, "b" * 64)
-        self.assertEqual(post_mock.call_count, 1)
+        for bad_payload in (
+            {},
+            [],
+            {"Error": "boom"},
+            {"block": [{}]},
+            payload(10, 11),
+            payload(10, 12),
+            payload(10, 11, 11),
+            payload(10, 11, 12, 13),
+            payload(7, 8, 9),
+        ):
+            with self.subTest(payload=bad_payload):
+                post_mock.return_value.json.return_value = bad_payload
+                with self.assertRaises(TronClientError):
+                    client.get_solid_blocks(from_block=10, to_block=12)
+
+    @patch("tron.client.http_client.post")
+    def test_get_event_logs_uses_provider_jsonrpc_url(self, post_mock):
+        # TronGrid 的 eth_* 接口在 /jsonrpc，dRPC 等自定义节点与 HTTP 接口同址。
+        post_mock.return_value.json.return_value = {"result": []}
+        for rpc, expected_url in (
+            ("", "https://api.trongrid.io/jsonrpc"),
+            ("https://node.test/tron/token/", "https://node.test/tron/token"),
+        ):
+            with self.subTest(rpc=rpc):
+                logs = TronHttpClient(
+                    chain=Chain(code=ChainCode.Tron, rpc=rpc)
+                ).get_event_logs(
+                    from_block=10,
+                    to_block=19,
+                    contract_addresses=["TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"],
+                    topic0="ab" * 32,
+                )
+
+                self.assertEqual(logs, [])
+                self.assertEqual(post_mock.call_args.args[0], expected_url)
+                self.assertEqual(
+                    post_mock.call_args.kwargs["json"]["params"],
+                    [
+                        {
+                            "fromBlock": "0xa",
+                            "toBlock": "0x13",
+                            "address": ["0xa614f803b6fd780986a42c78ec9c7f77e6ded13c"],
+                            "topics": ["0x" + "ab" * 32],
+                        }
+                    ],
+                )
+
+    @patch("tron.client.http_client.post")
+    def test_get_event_logs_rejects_jsonrpc_error(self, post_mock):
+        # JSON-RPC 错误随 HTTP 200 返回，当成"没有日志"会静默漏账。
+        client = TronHttpClient(
+            chain=SimpleNamespace(code="tron-mainnet", tron_api_key="")
+        )
+        for payload in (
+            {"error": {"code": -32005, "message": "query returned more than 10000"}},
+            {"result": None},
+            [],
+        ):
+            with self.subTest(payload=payload):
+                post_mock.return_value.json.return_value = payload
+                with self.assertRaisesMessage(TronClientError, "invalid event logs"):
+                    client.get_event_logs(
+                        from_block=1,
+                        to_block=2,
+                        contract_addresses=[],
+                        topic0="ab" * 32,
+                    )
 
     @patch("tron.client.http_client.post")
     def test_get_solid_block_id_rejects_invalid_block_id(self, post_mock):
@@ -2105,13 +2188,12 @@ class TronScannerTests(TestCase):
 
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
         self.assertEqual(summary.blocks_scanned, 0)
         self.assertEqual(summary.filter_addresses, 0)
-        client.get_transaction_infos_by_block.assert_not_called()
+        client.get_solid_blocks.assert_not_called()
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 123456)
 
@@ -2123,86 +2205,236 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
         self.assertEqual(summary.blocks_scanned, 1)
-        client.get_transaction_infos_by_block.assert_called_once()
+        client.get_solid_blocks.assert_called_once_with(
+            from_block=123456, to_block=123456
+        )
 
-    @override_settings(DEBUG=False)
+    def _create_vault_slot(self) -> VaultSlot:
+        return VaultSlot.objects.create(
+            chain=self.chain,
+            project=self.project,
+            usage=VaultSlotUsage.INVOICE,
+            invoice_index=0,
+            address=self.watch_address,
+            salt=b"a" * 32,
+        )
+
+    def _direct_transfer_tx(self, *, tx_id: str, contract_ret: str = "SUCCESS") -> dict:
+        """整块交易里一笔直接调用 USDT transfer 的交易。"""
+        from common.tron_codec import TronAddressCodec
+
+        return {
+            "txID": tx_id,
+            "ret": [{"contractRet": contract_ret}],
+            "raw_data": {
+                "contract": [
+                    {
+                        "type": "TriggerSmartContract",
+                        "parameter": {
+                            "value": {
+                                "contract_address": TronAddressCodec.base58_to_hex41(
+                                    self.usdt_mapping.address
+                                ),
+                                "data": "a9059cbb" + "0" * 128,
+                            }
+                        },
+                    }
+                ]
+            },
+        }
+
+    @staticmethod
+    def _solid_block(*, number: int, transactions: list[dict]) -> dict:
+        return {
+            "blockID": tron_block_id(number),
+            "block_header": {
+                "raw_data": {"number": number, "timestamp": 1_700_000_000_000}
+            },
+            "transactions": transactions,
+        }
+
+    @patch("chains.service.TransferService.enqueue_processing")
     @patch("tron.scanner.TronHttpClient")
-    def test_scan_chain_aborts_when_empty_block_is_not_yet_finalized(self, client_cls):
-        # 空 infos 且该块尚未在命中的后端节点固化时，get_solid_block_id 抛错必须中断
-        # 本轮扫描：游标停在该块之前，避免把未固化块误当空块推进而永久漏扫其内的
-        # TRC20 入账。
-        from tron.scanner import TronScanner
-
-        self.chain.reset_scan_cursor(123455)
-        client = client_cls.return_value
-        client.get_latest_solid_block_number.return_value = 123456
-        client.get_transaction_infos_by_block.return_value = []
-        client.get_solid_block_id.side_effect = TronClientError("block not finalized")
-
-        with self.assertRaises(TronClientError):
-            TronScanner.scan_chain(chain=self.chain)
-
-        self.chain.refresh_from_db()
-        self.assertEqual(self.chain.scan_cursor_block, 123455)
-        self.assertEqual(self.chain.scan_last_error, "block not finalized")
-
-    @override_settings(DEBUG=False)
-    @patch("tron.scanner.TronHttpClient")
-    def test_scan_chain_aborts_when_infos_empty_but_block_has_transactions(
-        self, client_cls
+    def test_untrusted_logs_fall_back_to_block_receipts(
+        self, client_cls, _enqueue_processing_mock
     ):
-        # infos 来自固化头落后的节点、blockID 校验却被负载均衡到已固化该块的节点时，
-        # 仅凭 blockID 可读会把未固化块误当空块越过；块内有交易就必须中断本轮。
+        """日志与固化整块矛盾时必须改读整块回执入账，绝不能把该块当空块越过。
+
+        日志节点落后或缺事件索引时只会静默少返回日志，这是区间扫描唯一的漏账来源。
+        """
+        from tron.scanner import TronScanner
+
+        self._create_vault_slot()
+        client = client_cls.return_value
+        client.get_latest_solid_block_number.return_value = 123456
+        info = self._transaction_info(
+            tx_id="a" * 64,
+            logs=[
+                {"topics": [], "data": ""},
+                self._trc20_transfer_log(to_address=self.watch_address, value=1),
+            ],
+        )
+        other_info = self._transaction_info(
+            tx_id="b" * 64,
+            logs=[self._trc20_transfer_log(to_address=self.sender_address, value=1)],
+        )
+        serve_tron_blocks(client, infos=[info, other_info])
+        full_logs = client.get_event_logs.side_effect(
+            from_block=123456,
+            to_block=123456,
+            contract_addresses=[self.usdt_mapping.address],
+            topic0=info["log"][1]["topics"][0],
+        )
+        internal_call_block = client.get_solid_blocks.side_effect(
+            from_block=123456, to_block=123456
+        )[0]
+        direct_call_block = self._solid_block(
+            number=123456,
+            transactions=[
+                self._direct_transfer_tx(tx_id="a" * 64),
+                self._direct_transfer_tx(tx_id="b" * 64),
+            ],
+        )
+        cases = {
+            "合约内部转账且日志全空": (internal_call_block, []),
+            "直接转账缺日志": (direct_call_block, full_logs[1:]),
+            "日志来自其他分叉": (
+                internal_call_block,
+                [{**log, "blockHash": "0x" + "f" * 64} for log in full_logs],
+            ),
+        }
+        for name, (block, logs) in cases.items():
+            with self.subTest(name):
+                Transfer.objects.all().delete()
+                self.chain.reset_scan_cursor(123455)
+                client.get_solid_blocks.side_effect = None
+                client.get_solid_blocks.return_value = [block]
+                client.get_event_logs.side_effect = None
+                client.get_event_logs.return_value = logs
+                client.get_transaction_infos_by_block.reset_mock()
+
+                TronScanner.scan_chain(chain=self.chain)
+
+                client.get_transaction_infos_by_block.assert_called_once_with(
+                    block_number=123456
+                )
+                transfer = Transfer.objects.get()
+                self.assertEqual(transfer.hash, "a" * 64)
+                self.assertEqual(transfer.event_index, 1)
+                self.assertEqual(transfer.block_hash, tron_block_id(123456))
+                self.chain.refresh_from_db()
+                self.assertEqual(self.chain.scan_cursor_block, 123456)
+
+    @patch("tron.scanner.TronHttpClient")
+    def test_incomplete_block_receipts_stop_cursor(self, client_cls):
+        # 回执来自固化头落后的节点时返回空列表，与空块无法区分；没有覆盖块内全部交易
+        # 就必须中断本轮，否则该块的入账永久漏扫。
         from tron.scanner import TronScanner
 
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
+        serve_tron_blocks(
+            client, infos=[self._transaction_info(tx_id="a" * 64, logs=[])]
+        )
+        client.get_transaction_infos_by_block.side_effect = None
         client.get_transaction_infos_by_block.return_value = []
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_solid_block.return_value = {
-            "blockID": "0" * 64,
-            "block_header": {"raw_data": {"timestamp": 1_700_000_000_000}},
-            "transactions": [
-                {
-                    "txID": "a" * 64,
-                    "raw_data": {"contract": [{"type": "TriggerSmartContract"}]},
-                }
-            ],
-        }
 
-        with self.assertRaises(TronClientError):
+        with self.assertRaisesMessage(TronClientError, "incomplete transaction infos"):
             TronScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 123455)
 
-    @override_settings(DEBUG=False)
+    @patch("chains.service.TransferService.enqueue_processing")
     @patch("tron.scanner.TronHttpClient")
-    def test_scan_chain_advances_over_truly_empty_block(self, client_cls):
+    def test_inconsistent_transaction_receipt_stops_cursor(
+        self, client_cls, _enqueue_processing_mock
+    ):
+        # 命中后按交易读的回执查不到、块号不符或内容对不上，都说明两个节点状态不一致：
+        # 不能入账也不能跳过，停住游标等下一轮重扫。
         from tron.scanner import TronScanner
 
-        self.chain.reset_scan_cursor(123455)
+        self._create_vault_slot()
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_transaction_infos_by_block.return_value = []
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_solid_block.return_value = {
-            "blockID": "0" * 64,
-            "block_header": {"raw_data": {"timestamp": 1_700_000_000_000}},
-        }
+        info = self._transaction_info(
+            tx_id="a" * 64,
+            logs=[self._trc20_transfer_log(to_address=self.watch_address, value=1)],
+        )
+        serve_tron_blocks(client, infos=[info])
+        client.get_transaction_info_by_id.side_effect = None
+        for bad_info in (
+            {},
+            {**info, "id": "b" * 64},
+            {**info, "blockNumber": 123457},
+            {**info, "log": []},
+            {
+                **info,
+                "log": [
+                    self._trc20_transfer_log(to_address=self.watch_address, value=2)
+                ],
+            },
+        ):
+            with self.subTest(info=bad_info):
+                self.chain.reset_scan_cursor(123455)
+                client.get_transaction_info_by_id.return_value = bad_info
+                with self.assertRaises(TronClientError):
+                    TronScanner.scan_chain(chain=self.chain)
+                self.chain.refresh_from_db()
+                self.assertEqual(self.chain.scan_cursor_block, 123455)
+                self.assertFalse(Transfer.objects.exists())
+
+    @patch("chains.service.TransferService.enqueue_processing")
+    @patch("tron.scanner.TronHttpClient")
+    def test_scan_range_uses_one_block_and_log_request_per_segment(
+        self, client_cls, _enqueue_processing_mock
+    ):
+        # 命中落在段内任意一块都要归到正确的块；无命中的段不产生逐块请求。
+        from tron.scanner import TronScanner
+
+        self._create_vault_slot()
+        self.chain.reset_scan_cursor(100)
+        client = client_cls.return_value
+        client.get_latest_solid_block_number.return_value = 115
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id=tx_id * 64,
+                    block_number=block_number,
+                    logs=[
+                        self._trc20_transfer_log(to_address=self.watch_address, value=1)
+                    ],
+                )
+                for tx_id, block_number in (("a", 103), ("b", 115))
+            ],
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
-        self.assertEqual(summary.blocks_scanned, 1)
-        self.chain.refresh_from_db()
-        self.assertEqual(self.chain.scan_cursor_block, 123456)
+        self.assertEqual(summary.blocks_scanned, 15)
+        self.assertEqual(
+            [call.kwargs for call in client.get_solid_blocks.call_args_list],
+            [
+                {"from_block": 101, "to_block": 110},
+                {"from_block": 111, "to_block": 115},
+            ],
+        )
+        self.assertEqual(client.get_event_logs.call_count, 2)
+        client.get_transaction_infos_by_block.assert_not_called()
+        self.assertEqual(
+            set(Transfer.objects.values_list("hash", "block", "block_hash")),
+            {
+                ("a" * 64, 103, tron_block_id(103)),
+                ("b" * 64, 115, tron_block_id(115)),
+            },
+        )
 
     @override_settings(TRON_SCAN_SAFE_LAG_BLOCKS=4)
     @patch("chains.service.TransferService.enqueue_processing")
@@ -2217,16 +2449,13 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123451)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
         self.assertEqual(summary.blocks_scanned, 1)
-        client.get_transaction_infos_by_block.assert_called_once()
-        self.assertEqual(
-            client.get_transaction_infos_by_block.call_args.kwargs["block_number"],
-            123452,
+        client.get_solid_blocks.assert_called_once_with(
+            from_block=123452, to_block=123452
         )
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, 123452)
@@ -2243,24 +2472,21 @@ class TronScannerTests(TestCase):
 
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123500
-        client.get_solid_block_id.return_value = "0" * 64
         TronScanner.scan_chain(chain=self.chain)
 
-        client.get_transaction_infos_by_block.assert_not_called()
+        client.get_solid_blocks.assert_not_called()
 
         client.reset_mock()
         client.get_latest_solid_block_number.return_value = 123501
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
         TronScanner.scan_chain(chain=self.chain)
-        client.get_transaction_infos_by_block.assert_called_once()
+        client.get_solid_blocks.assert_called_once()
 
         TronScanner._debug_bootstrapped_cursors.clear()
         client.reset_mock()
         client.get_latest_solid_block_number.return_value = 123510
-        client.get_solid_block_id.return_value = "0" * 64
         TronScanner.scan_chain(chain=self.chain)
-        client.get_transaction_infos_by_block.assert_not_called()
+        client.get_solid_blocks.assert_not_called()
 
     @patch("tron.scanner.TronHttpClient")
     def test_scan_chain_records_cursor_error_when_latest_block_rpc_fails(
@@ -2301,8 +2527,7 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(start_cursor)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = latest_block
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
 
         TronScanner.scan_chain(chain=self.chain)
 
@@ -2320,47 +2545,47 @@ class TronScannerTests(TestCase):
     ):
         """中途 RPC 失败时，已扫完的块必须落到游标。
 
-        单轮可能连扫多块、每块要读整块交易，中途很容易遇到节点故障。若中断路径不落盘，
-        本轮已扫的块会连带回退、下一轮从同一起点重来——节点持续偏慢时游标再也推不动，
-        Tron 充值全面滞留。
+        单轮可能连扫多段，中途很容易遇到节点故障。若中断路径不落盘，本轮已扫的块会连带
+        回退、下一轮从同一起点重来——节点持续偏慢时游标再也推不动，Tron 充值全面滞留。
         """
         from tron.client import TronClientError
         from tron.scanner import TronScanner
 
         start_cursor = 300_000
-        interrupt_at_block = start_cursor + 3
 
         self.chain.reset_scan_cursor(start_cursor)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = start_cursor + 32
-        client.get_solid_block_id.return_value = "0" * 64
 
-        def infos_by_block(*, block_number, **_kwargs):
-            if block_number >= interrupt_at_block:
+        serve_tron_blocks(client)
+        serve_blocks = client.get_solid_blocks.side_effect
+
+        def fail_second_segment(*, from_block, to_block):
+            if from_block > start_cursor + 1:
                 raise TronClientError("node timeout")
-            return []
+            return serve_blocks(from_block=from_block, to_block=to_block)
 
-        client.get_transaction_infos_by_block.side_effect = infos_by_block
+        client.get_solid_blocks.side_effect = fail_second_segment
 
         with self.assertRaises(TronClientError):
             TronScanner.scan_chain(chain=self.chain)
 
         self.chain.refresh_from_db()
-        # 中断块之前的两块已扫完，游标必须停在最后一个成功块上。
-        self.assertEqual(self.chain.scan_cursor_block, interrupt_at_block - 1)
+        # 首段已扫完，游标必须停在最后一个成功块上。
+        self.assertEqual(self.chain.scan_cursor_block, start_cursor + 10)
         self.assertIsNotNone(self.chain.scan_last_error_at)
         self.assertIn("node timeout", self.chain.scan_last_error)
 
     @patch("chains.service.TransferService.enqueue_processing")
     @patch("tron.scanner.TronHttpClient")
-    def test_scan_chain_stops_between_blocks_when_round_budget_exhausted(
+    def test_scan_chain_stops_between_segments_when_round_budget_exhausted(
         self,
         client_cls,
         _enqueue_processing_mock,
     ):
-        """预算耗尽时只在块之间收尾：首块照常扫完落盘，之后记失败并上抛。
+        """预算耗尽时只在段之间收尾：首段照常扫完落盘，之后记失败并上抛。
 
-        截止时刻在开扫前就已过，模拟节点极慢：仍须推进一块，否则每轮原地踏步。
+        截止时刻在开扫前就已过，模拟节点极慢：仍须推进一段，否则每轮原地踏步。
         """
         from tron.scanner import TronScanner
 
@@ -2370,14 +2595,14 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(start_cursor)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = start_cursor + 32
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
 
         with self.assertRaises(ScanRoundBudgetExceeded):
             TronScanner.scan_chain(chain=self.chain, deadline=time.monotonic() - 1)
 
-        self.assertEqual(client.get_transaction_infos_by_block.call_count, 1)
+        self.assertEqual(client.get_solid_blocks.call_count, 1)
         self.chain.refresh_from_db()
-        self.assertEqual(self.chain.scan_cursor_block, start_cursor + 1)
+        self.assertEqual(self.chain.scan_cursor_block, start_cursor + 10)
         self.assertIsNotNone(self.chain.scan_last_error_at)
         self.assertIn("ScanRoundBudgetExceeded", self.chain.scan_last_error)
 
@@ -2399,16 +2624,11 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(start_cursor)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = latest_solid_block
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
         self.assertEqual(summary.blocks_scanned, expected_end_block - start_cursor)
-        self.assertEqual(
-            client.get_transaction_infos_by_block.call_count,
-            expected_end_block - start_cursor,
-        )
         self.chain.refresh_from_db()
         self.assertEqual(self.chain.scan_cursor_block, expected_end_block)
 
@@ -2426,8 +2646,7 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(100)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 120
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
 
         TronScanner.scan_chain(chain=self.chain)
 
@@ -2462,8 +2681,7 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(110)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 120
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
+        serve_tron_blocks(client)
 
         TronScanner.scan_chain(chain=self.chain)
 
@@ -2486,9 +2704,9 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = []
-        client.get_solid_block.return_value = {}
+        serve_tron_blocks(client)
+        client.get_solid_blocks.side_effect = None
+        client.get_solid_blocks.return_value = [{}]
 
         with self.assertRaisesMessage(TronClientError, "invalid solid block id"):
             TronScanner.scan_chain(chain=self.chain)
@@ -2517,18 +2735,20 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="d" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_234_567,
-                    )
-                ],
-            )
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="d" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_234_567,
+                        )
+                    ],
+                )
+            ],
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -2560,20 +2780,22 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="7" * 64,
-                receipt_result="",
-                top_level_result="FAILED",
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_234_567,
-                    )
-                ],
-            )
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="7" * 64,
+                    receipt_result="",
+                    top_level_result="FAILED",
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_234_567,
+                        )
+                    ],
+                )
+            ],
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -2602,21 +2824,23 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
         # include-defaults 网关会把 TransactionInfo.result 默认值序列化为协议
         # 原文拼写 "SUCESS"（少一个 C），充值必须正常入账而不能被判失败跳过。
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="8" * 64,
-                top_level_result="SUCESS",
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_234_567,
-                    )
-                ],
-            )
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="8" * 64,
+                    top_level_result="SUCESS",
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_234_567,
+                        )
+                    ],
+                )
+            ],
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -2655,22 +2879,24 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="1" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_000_000,
-                    ),
-                    self._trc20_transfer_log(
-                        to_address=second_watch_address,
-                        value=2_000_000,
-                    ),
-                ],
-            )
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="1" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_000_000,
+                        ),
+                        self._trc20_transfer_log(
+                            to_address=second_watch_address,
+                            value=2_000_000,
+                        ),
+                    ],
+                )
+            ],
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -2704,30 +2930,32 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="2" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=10**32,
-                    )
-                ],
-            ),
-            self._transaction_info(
-                tx_id="3" * 64,
-                logs=[
-                    # 首条为无关日志（topics 不足），验证 event_index 按交易内
-                    # 全部日志的序号计数，与旧 TronGrid event_index 语义一致。
-                    {"topics": [], "data": ""},
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_000_000,
-                    ),
-                ],
-            ),
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="2" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=10**32,
+                        )
+                    ],
+                ),
+                self._transaction_info(
+                    tx_id="3" * 64,
+                    logs=[
+                        # 首条为无关日志（topics 不足），验证 event_index 按交易内
+                        # 全部日志的序号计数，与旧 TronGrid event_index 语义一致。
+                        {"topics": [], "data": ""},
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_000_000,
+                        ),
+                    ],
+                ),
+            ],
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -2764,18 +2992,20 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="4" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_000_000,
-                    )
-                ],
-            ),
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="4" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_000_000,
+                        )
+                    ],
+                ),
+            ],
+        )
         enqueue_processing_mock.side_effect = ConnectorException()
 
         with self.assertRaises(ConnectorException):
@@ -2809,18 +3039,20 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="6" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_000_000,
-                    )
-                ],
-            )
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="6" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_000_000,
+                        )
+                    ],
+                )
+            ],
+        )
         create_observed_transfer_mock.side_effect = OperationalError(
             "server closed the connection unexpectedly"
         )
@@ -2850,29 +3082,31 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="e" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=1_234_567,
-                    )
-                ],
-            ),
-            # 直收地址无所有权证明：对不上任何账单金额的转入不落库，否则登记一个
-            # 高频地址就能把它的全部流水引进来。
-            self._transaction_info(
-                tx_id="d" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=7_000_000,
-                    )
-                ],
-            ),
-        ]
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="e" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=1_234_567,
+                        )
+                    ],
+                ),
+                # 直收地址无所有权证明：对不上任何账单金额的转入不落库，否则登记一个
+                # 高频地址就能把它的全部流水引进来。
+                self._transaction_info(
+                    tx_id="d" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=7_000_000,
+                        )
+                    ],
+                ),
+            ],
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -2890,8 +3124,8 @@ class TronScannerTests(TestCase):
         client_cls,
         enqueue_processing_mock,
     ):
-        # 同一块的 TRC20 与原生 TRX 候选合并后只做一次收款地址匹配；TRC20 事件的
-        # blockID 从已下载的整块补齐，两类入账都要落库。
+        # 同一块的 TRC20 与原生 TRX 候选合并后只做一次收款地址匹配；两类入账
+        # 都要落库。
         from tron.scanner import TronScanner
 
         from common.tron_codec import TronAddressCodec
@@ -2906,31 +3140,28 @@ class TronScannerTests(TestCase):
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "1" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            self._transaction_info(
-                tx_id="a" * 64,
-                logs=[
-                    self._trc20_transfer_log(
-                        to_address=self.watch_address,
-                        value=2_000_000,
-                    )
-                ],
-            )
-        ]
-        client.get_solid_block.return_value = {
-            "blockID": "1" * 64,
-            "block_header": {
-                "raw_data": {"number": 123456, "timestamp": 1_700_000_000_000}
-            },
-            "transactions": [
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="a" * 64,
+                    logs=[
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address,
+                            value=2_000_000,
+                        )
+                    ],
+                )
+            ],
+            native_block=123456,
+            native_txs=[
                 self._native_tx(
                     to_hex=TronAddressCodec.base58_to_hex41(self.watch_address),
                     from_hex=TronAddressCodec.base58_to_hex41(self.sender_address),
                     tx_id="b" * 64,
                 )
             ],
-        }
+        )
 
         with patch.object(
             TronScanner,
@@ -2947,7 +3178,10 @@ class TronScannerTests(TestCase):
                     "hash", "block_hash"
                 )
             ),
-            {("a" * 64, "1" * 64), ("b" * 64, "1" * 64)},
+            {
+                ("a" * 64, tron_block_id(123456)),
+                ("b" * 64, tron_block_id(123456)),
+            },
         )
 
     def _native_tx(
@@ -3056,18 +3290,13 @@ class TronScannerTests(TestCase):
         from_hex = TronAddressCodec.base58_to_hex41(self.sender_address)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        # 真实链上每笔交易都有一条 TransactionInfo（TransferContract 也不例外）。
-        client.get_transaction_infos_by_block.return_value = [
-            {"id": "f" * 64, "blockNumber": 123456, "blockTimeStamp": 1_700_000_000_000}
-        ]
-        client.get_solid_block.return_value = {
-            "blockID": "a" * 64,
-            "block_header": {"raw_data": {"timestamp": 1_700_000_000_000}},
-            "transactions": [
+        serve_tron_blocks(
+            client,
+            native_block=123456,
+            native_txs=[
                 self._native_tx(to_hex=to_hex, from_hex=from_hex, amount=1_500_000)
             ],
-        }
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -3105,14 +3334,10 @@ class TronScannerTests(TestCase):
         from_hex = TronAddressCodec.base58_to_hex41(self.sender_address)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            {"id": "2" * 64, "blockNumber": 123456, "blockTimeStamp": 1_700_000_000_000}
-        ]
-        client.get_solid_block.return_value = {
-            "blockID": "a" * 64,
-            "block_header": {"raw_data": {"timestamp": 1_700_000_000_000}},
-            "transactions": [
+        serve_tron_blocks(
+            client,
+            native_block=123456,
+            native_txs=[
                 {
                     "txID": "2" * 64,
                     "ret": [{"contractRet": "SUCCESS"}, {"contractRet": "SUCCESS"}],
@@ -3136,7 +3361,7 @@ class TronScannerTests(TestCase):
                     },
                 }
             ],
-        }
+        )
 
         summary = TronScanner.scan_chain(chain=self.chain)
 
@@ -3153,23 +3378,32 @@ class TronScannerTests(TestCase):
         client_cls,
         _enqueue_processing_mock,
     ):
-        # 停用原生币 CryptoOnChain → 关闭原生扫描，常规（infos 非空）块不再拉整块。
+        # 停用原生币 CryptoOnChain → 打给收款地址的原生 TRX 不再入账。
         from tron.scanner import TronScanner
+
+        from common.tron_codec import TronAddressCodec
 
         CryptoOnChain.objects.filter(chain=self.chain, crypto=self.trx).update(
             active=False
         )
+        self._create_vault_slot()
         self.chain.reset_scan_cursor(123455)
         client = client_cls.return_value
         client.get_latest_solid_block_number.return_value = 123456
-        client.get_solid_block_id.return_value = "0" * 64
-        client.get_transaction_infos_by_block.return_value = [
-            {"id": "3" * 64, "blockNumber": 123456, "blockTimeStamp": 1_700_000_000_000}
-        ]
+        serve_tron_blocks(
+            client,
+            native_block=123456,
+            native_txs=[
+                self._native_tx(
+                    to_hex=TronAddressCodec.base58_to_hex41(self.watch_address),
+                    from_hex=TronAddressCodec.base58_to_hex41(self.sender_address),
+                )
+            ],
+        )
 
         TronScanner.scan_chain(chain=self.chain)
 
-        client.get_solid_block.assert_not_called()
+        self.assertFalse(Transfer.objects.exists())
 
 
 class TronScanRoundTests(TestCase):
@@ -3776,7 +4010,7 @@ class TronReceiptConfirmTaskTests(TestCase):
         adapter.tx_result.return_value = TxCheckResult(status=TxCheckStatus.MISSING)
         get_adapter.return_value = adapter
         client_cls.return_value.get_latest_solid_block_number.return_value = 123
-        client_cls.return_value.get_solid_block.return_value = {
+        client_cls.return_value.get_solid_block_header.return_value = {
             "block_header": {
                 "raw_data": {
                     "number": 123,

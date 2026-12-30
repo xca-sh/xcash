@@ -10,6 +10,7 @@ from django.conf import settings
 from chains.constants import TRON_MAINNET_BASE_URL
 from chains.constants import TRON_TESTNET_BASE_URL
 from common import http_client
+from common.tron_codec import TronAddressCodec
 
 logger = structlog.get_logger()
 
@@ -41,12 +42,15 @@ class TronHttpClient:
         self.chain = chain
         self.base_url = getattr(chain, "tron_base_url", "") or self.BASE_URL
         self.timeout = settings.TRON_RPC_TIMEOUT
-        # 最近一次整块拉取的 (block_number, payload)。get_solid_block 与
-        # get_solid_block_id 打的是同一个 POST /walletsolidity/getblockbynum，
-        # 而扫描器对同一块会先后要 blockID 与整块交易，不复用就是把主网单块
-        # （数百 KB～MB）整体下载两遍。已固化块内容不可变，缓存同块号安全；
-        # 扫描逐块顺序推进，只留最近一块即可命中，不会累积内存。
-        self._cached_block: tuple[int, dict] | None = None
+
+    @property
+    def is_trongrid(self) -> bool:
+        return self.base_url in (TRON_MAINNET_BASE_URL, TRON_TESTNET_BASE_URL)
+
+    @property
+    def jsonrpc_url(self) -> str:
+        """eth_* 接口地址：TronGrid 挂在 /jsonrpc，自定义节点（如 dRPC）与 HTTP 接口同址。"""
+        return f"{self.base_url}/jsonrpc" if self.is_trongrid else self.base_url
 
     def _headers(self) -> dict[str, str]:
         headers = {
@@ -54,8 +58,7 @@ class TronHttpClient:
             "Content-Type": "application/json",
         }
         # tron_api_key 是 TronGrid 的密钥，只发给 TronGrid；自定义节点不得收到它。
-        is_trongrid = self.base_url in (TRON_MAINNET_BASE_URL, TRON_TESTNET_BASE_URL)
-        if is_trongrid and self.chain.tron_api_key:
+        if self.is_trongrid and self.chain.tron_api_key:
             headers["TRON-PRO-API-KEY"] = self.chain.tron_api_key
         return headers
 
@@ -218,11 +221,9 @@ class TronHttpClient:
     def get_solid_block_header(self, *, block_number: int) -> dict:
         """拉取已固化块的 blockID 与块头，不含交易。
 
-        主网整块约 440KB，只取块头约 0.5KB；回执确认、命中块补 blockID 这些只要
-        blockID / 时间戳的场景不必下载整块。本实例已缓存同块号整块时直接复用。
+        主网整块约 440KB，只取块头约 0.5KB；回执确认、重组判定这些只要
+        blockID / 时间戳的场景不必下载整块。
         """
-        if self._cached_block is not None and self._cached_block[0] == block_number:
-            return self._cached_block[1]
         response = self._request_with_retry(
             method="POST",
             url=f"{self.base_url}/walletsolidity/getblock",
@@ -232,24 +233,82 @@ class TronHttpClient:
         # 节点对尚未固化的块返回 {}，由调用方按「拿不到 blockID」报错。
         return response.json()
 
-    def get_solid_block(self, *, block_number: int) -> dict:
-        """拉取已固化（BFT 不可逆）整块，含 transactions，用于原生 TRX TransferContract 扫描。
+    def get_solid_blocks(self, *, from_block: int, to_block: int) -> list[dict]:
+        """一次拉取 [from_block, to_block]（含两端）的已固化整块，按块号升序返回。
 
-        同块号在本客户端实例内只请求一次：TRC20 与原生两条扫描路径对同一块分别要
-        blockID 和 transactions，走同一个接口，复用可省掉一次整块下载。
+        节点落后时只会返回它已固化的那几块，对整段都在未来的区间甚至可能返回区间外的
+        块，且都不报错。故要求返回的块号与请求区间逐一相等，少块、多块、错块一律抛错，
+        绝不让调用方把没拿到的块当成已扫过。
         """
-        if self._cached_block is not None and self._cached_block[0] == block_number:
-            return self._cached_block[1]
         response = self._request_with_retry(
             method="POST",
-            url=f"{self.base_url}/walletsolidity/getblockbynum",
-            request_label="failed to fetch solid block",
-            json_body={"num": block_number},
+            url=f"{self.base_url}/walletsolidity/getblockbylimitnext",
+            request_label="failed to fetch solid blocks",
+            # 该接口的 endNum 是开区间。
+            json_body={"startNum": from_block, "endNum": to_block + 1},
         )
+        try:
+            blocks = sorted(
+                response.json().get("block") or [],
+                key=lambda block: block["block_header"]["raw_data"]["number"],
+            )
+            block_numbers = [
+                block["block_header"]["raw_data"]["number"] for block in blocks
+            ]
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise TronClientError(
+                f"invalid solid blocks from {self.chain.code}"
+            ) from exc
+        if block_numbers != list(range(from_block, to_block + 1)):
+            raise TronClientError(
+                f"incomplete solid blocks {from_block}-{to_block} from {self.chain.code}"
+            )
+        return blocks
+
+    def get_event_logs(
+        self,
+        *,
+        from_block: int,
+        to_block: int,
+        contract_addresses: list[str],
+        topic0: str,
+    ) -> list[dict]:
+        """用 eth_getLogs 查询 [from_block, to_block] 内指定合约（base58）的事件日志。
+
+        该接口读的是全节点数据而非固化数据面，节点落后时会把区间上界静默截到自己的
+        链头、只返回部分日志。结果只能当作索引，完整性与归属由调用方对照固化块核验。
+        """
+        response = self._request_with_retry(
+            method="POST",
+            url=self.jsonrpc_url,
+            request_label="failed to fetch event logs",
+            json_body={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "eth_getLogs",
+                "params": [
+                    {
+                        "fromBlock": hex(from_block),
+                        "toBlock": hex(to_block),
+                        "address": [
+                            f"0x{TronAddressCodec.base58_to_hex41(address)[2:]}"
+                            for address in contract_addresses
+                        ],
+                        "topics": [f"0x{topic0}"],
+                    }
+                ],
+            },
+        )
+        # JSON-RPC 的错误随 HTTP 200 返回（如结果超过 10000 条），绝不能当作没有日志。
         payload = response.json()
-        if isinstance(payload, dict):
-            self._cached_block = (block_number, payload)
-        return payload
+        logs = payload.get("result") if isinstance(payload, dict) else None
+        if not isinstance(logs, list):
+            error = payload.get("error") if isinstance(payload, dict) else None
+            error_code = error.get("code") if isinstance(error, dict) else None
+            raise TronClientError(
+                f"invalid event logs from {self.chain.code}: error code {error_code}"
+            )
+        return logs
 
     def get_transaction_info_by_id(self, tx_hash: str) -> dict:
         response = self._request_with_retry(

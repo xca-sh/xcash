@@ -200,7 +200,7 @@ docker compose exec django python manage.py reset_totp admin
 
 ### 4. Настройте и включите сети
 
-Войдите в админ-панель и откройте **Блокчейн → Сети**: укажите RPC-эндпоинт для каждой EVM-сети (рекомендуются [QuickNode](https://www.quicknode.com/), [Alchemy](https://www.alchemy.com/) или [Infura](https://www.infura.io/)) и API-ключ [TronGrid](https://www.trongrid.io/) для Tron (обязателен; чтобы использовать сторонний узел, совместимый с HTTP API TronGrid, например [dRPC](https://drpc.org/), укажите также его RPC-эндпоинт), затем отметьте *Включено*.
+Войдите в админ-панель и откройте **Блокчейн → Сети**: укажите RPC-эндпоинт для каждой EVM-сети (рекомендуются [QuickNode](https://www.quicknode.com/), [Alchemy](https://www.alchemy.com/) или [Infura](https://www.infura.io/)) и API-ключ [TronGrid](https://www.trongrid.io/) для Tron (обязателен; чтобы использовать сторонний узел, совместимый с HTTP API TronGrid и поддерживающий `eth_getLogs` по тому же адресу, например [dRPC](https://drpc.org/), укажите также его RPC-эндпоинт), затем отметьте *Включено*.
 
 ### 5. Пополните системный кошелёк
 

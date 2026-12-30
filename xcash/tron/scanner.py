@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from functools import lru_cache
@@ -30,11 +29,18 @@ from currencies.models import CryptoOnChain
 
 logger = structlog.get_logger()
 
-# TRC20 与原生扫描均走 walletsolidity 数据面，与固化头同源，已无 /v1 事件索引器
-# 滞后问题。保留少量 lag 是防 TronGrid 负载均衡下不同节点固化头的微小偏差：
-# getnowblock 命中的节点可能领先 gettransactioninfobyblocknum 命中的节点，
-# 后者对"尚未固化的块"返回空列表，与空块不可区分。
+# 保留少量 lag 是为了吸收负载均衡下不同节点固化头的微小偏差：getnowblock 命中的节点
+# 可能领先后续请求命中的节点，直接扫到最新固化块会频繁因缺块而中断本轮。
 DEFAULT_TRON_SCAN_SAFE_LAG_BLOCKS = 1
+
+# 每段请求覆盖的块数。主网整块约 0.3MB，10 块约 3MB，单次请求能稳定落在 RPC 超时内；
+# 代币日志约 60 条/块，远低于节点 eth_getLogs 单次 10000 条的上限。
+SCAN_RANGE_BLOCKS = 10
+
+# TRC20 transfer(address,uint256) 与 transferFrom(address,address,uint256) 的函数选择器。
+TRC20_TRANSFER_SELECTORS = ("a9059cbb", "23b872dd")
+# 会执行合约代码、可能产生事件日志的交易类型。
+TVM_CONTRACT_TYPES = ("TriggerSmartContract", "CreateSmartContract")
 
 # TRC20 Transfer(address,address,uint256) 事件签名主题（64 位小写 hex，无 0x 前缀），
 # 用于从 raw TVM log 自行识别 Transfer 事件，不依赖事件索引服务的 event_name 过滤。
@@ -57,11 +63,12 @@ class TronScanner:
     """按链扫描本链 TRC20 与原生 TRX 的入账事件。
 
     与 EVM 扫描器对齐：代币集合来自 CryptoOnChain（不写死 USDT/地址），每条 Tron 链一个
-    扫描位点（Chain.scan_cursor_block）。TRC20 逐块经 walletsolidity 读整块交易 receipt
-    的 raw TVM log、按 topic0 解析 Transfer 事件（与固化头同一数据面，见
-    _collect_block_events）。原生 TRX 走 TransferContract、不 emit 事件，故在同一
-    位点循环内额外逐块读整块交易、按 to_address
-    匹配（见 _collect_block_native_transfers）；停用原生币 CryptoOnChain 即关闭原生扫描。
+    扫描位点（Chain.scan_cursor_block），按 SCAN_RANGE_BLOCKS 分段推进。每段两次请求：
+    - 固化整块（get_solid_blocks）：原生 TRX 走 TransferContract、不 emit 事件，只能从整块
+      交易里按 to_address 匹配；同一份数据也用来核验代币日志是否完整。
+    - 代币 Transfer 日志（get_event_logs）：只当作「哪些交易转给了我们」的索引，命中后按
+      交易读固化回执落库。日志不可信的块改读整块回执，见 _token_logs_are_complete。
+    停用原生币 CryptoOnChain 即关闭原生入账识别。
     """
 
     _debug_bootstrapped_cursors: set[int] = set()
@@ -116,51 +123,31 @@ class TronScanner:
                     latest_block=latest_block,
                 )
                 start_block = chain.scan_cursor_block + 1
-                # 逐块扫到固化链头，不另设单轮块数上限：扫描周期按时间配置且可空闲放慢，
+                # 分段扫到固化链头，不另设单轮块数上限：扫描周期按时间配置且可空闲放慢，
                 # 一轮的新块数随之变化，固定上限会让放慢后越扫越落后。单轮耗时由轮次预算
-                # 约束；walletsolidity 返回的是 BFT 不可逆块，故无需 replay。TRC20 走整块
-                # receipt 拉取（每块 1 次，与代币数无关），命中事件的块再补 1 次 blockID，
-                # 调用逐块串行发出，速率与积压多少无关。
-                for block_number in range(start_block, latest_block + 1):
-                    if block_number > start_block:
-                        # 每轮至少扫完一块再看预算，保证节点再慢游标也在前进。
+                # 约束；walletsolidity 返回的是 BFT 不可逆块，故无需 replay。
+                for from_block in range(
+                    start_block, latest_block + 1, SCAN_RANGE_BLOCKS
+                ):
+                    if from_block > start_block:
+                        # 每轮至少扫完一段再看预算，保证节点再慢游标也在前进。
                         check_scan_round_deadline(deadline)
-                    parsed_events = cls._collect_block_matched_events(
+                    events_by_block = cls._collect_range_events(
                         client=client,
                         chain=chain,
-                        block_number=block_number,
+                        from_block=from_block,
+                        to_block=min(from_block + SCAN_RANGE_BLOCKS - 1, latest_block),
                         tokens_by_address=tokens_by_address,
                         native_on_chain=native_on_chain,
                     )
-                    matched_addresses_seen.update(
-                        event.observed.to_address for event in parsed_events
-                    )
-                    events_seen += len(parsed_events)
-                    observed_by_tx: dict[
-                        tuple[str, str], list[ObservedTransferPayload]
-                    ] = {}
-                    for event in parsed_events:
-                        observed_by_tx.setdefault(
-                            (event.observed.tx_hash, event.observed.block_hash), []
-                        ).append(event.observed)
-                    for tx_events in observed_by_tx.values():
-                        # 落库失败一律上抛，游标停在本块之前，由下一轮重扫幂等恢复。
-                        # 不能按异常类型挑出"可跳过"的单条事件：入队业务处理与落库同一
-                        # 事务，Procrastinate 会把死锁、连接中断等暂时性 DB 故障改包成
-                        # 非 django.db.Error 的 ConnectorException，按类型放行就会回滚
-                        # Transfer 后照常推进游标，把真实入账永久丢弃。确定性脏数据
-                        # （值超界 DataError、唯一键冲突 IntegrityError）已在
-                        # create_observed_tx_transfers 内部用 savepoint 消化。
-                        if len(tx_events) == 1:
-                            TransferService.create_observed_transfer(
-                                observed=tx_events[0]
-                            )
-                        else:
-                            TransferService.create_observed_tx_transfers(
-                                observed_list=tx_events
-                            )
-                    blocks_scanned += 1
-                    last_successfully_scanned = block_number
+                    for block_number, block_events in events_by_block.items():
+                        matched_addresses_seen.update(
+                            event.observed.to_address for event in block_events
+                        )
+                        events_seen += len(block_events)
+                        cls._persist_block_events(block_events)
+                        blocks_scanned += 1
+                        last_successfully_scanned = block_number
         except Exception as exc:
             # 已经成功扫完的块仍需落到扫描位点，避免下一轮重新扫一遍 + 让错误信息可见。
             # 顺序：先推进位点（清空扫描错误），再 record_scan_error（写新错误），保证
@@ -199,6 +186,25 @@ class TronScanner:
             blocks_scanned=blocks_scanned,
             events_seen=events_seen,
         )
+
+    @staticmethod
+    def _persist_block_events(block_events: list[ParsedTronTransferEvent]) -> None:
+        """把单块的命中入账按交易原子落库。
+
+        落库失败一律上抛，游标停在本块之前，由下一轮重扫幂等恢复。不能按异常类型挑出
+        "可跳过"的单条事件：入队业务处理与落库同一事务，Procrastinate 会把死锁、连接中断
+        等暂时性 DB 故障改包成非 django.db.Error 的 ConnectorException，按类型放行就会回滚
+        Transfer 后照常推进游标，把真实入账永久丢弃。确定性脏数据（值超界 DataError、
+        唯一键冲突 IntegrityError）已在 create_observed_tx_transfers 内部用 savepoint 消化。
+        """
+        observed_by_tx: dict[str, list[ObservedTransferPayload]] = {}
+        for event in block_events:
+            observed_by_tx.setdefault(event.observed.tx_hash, []).append(event.observed)
+        for tx_events in observed_by_tx.values():
+            if len(tx_events) == 1:
+                TransferService.create_observed_transfer(observed=tx_events[0])
+            else:
+                TransferService.create_observed_tx_transfers(observed_list=tx_events)
 
     @staticmethod
     def scan_safe_lag_blocks() -> int:
@@ -240,8 +246,7 @@ class TronScanner:
     def _load_native_on_chain(*, chain: Chain) -> CryptoOnChain | None:
         """本链已启用的原生币 CryptoOnChain（address=""）；未启用则跳过原生扫描。
 
-        原生币入账是可按链开关的资产：停用其 CryptoOnChain 即关闭原生 TRX 扫描，
-        省掉逐块整块拉取的带宽开销。
+        原生币入账是可按链开关的资产：停用其 CryptoOnChain 即关闭原生 TRX 入账。
         """
         return (
             CryptoOnChain.objects.select_related("crypto")
@@ -256,78 +261,289 @@ class TronScanner:
         )
 
     @classmethod
-    def _collect_block_matched_events(
+    def _collect_range_events(
         cls,
         *,
         client: TronHttpClient,
         chain: Chain,
-        block_number: int,
+        from_block: int,
+        to_block: int,
         tokens_by_address: dict[str, CryptoOnChain],
         native_on_chain: CryptoOnChain | None,
-    ) -> list[ParsedTronTransferEvent]:
-        """合并本块 TRC20 与原生 TRX 候选，只做一次收款地址匹配（每块 2 条查询而非 4 条）。"""
-        candidates = cls._collect_block_events(
+    ) -> dict[int, list[ParsedTronTransferEvent]]:
+        """收集 [from_block, to_block] 内应落库的入账，按块号升序返回，无命中的块为空列表。
+
+        全段的 TRC20 与原生候选合并后只做一次收款地址匹配。只要有一块无法确认完整就抛错，
+        由调用方停住游标、下一轮重扫。
+        """
+        blocks = client.get_solid_blocks(from_block=from_block, to_block=to_block)
+        logs_by_block = cls._load_token_logs(
             client=client,
             chain=chain,
-            block_number=block_number,
+            from_block=from_block,
+            to_block=to_block,
             tokens_by_address=tokens_by_address,
         )
-        if native_on_chain is not None:
-            candidates += cls._collect_block_native_transfers(
-                client=client,
-                chain=chain,
-                block_number=block_number,
-                native_on_chain=native_on_chain,
-            )
-        matched = cls.filter_matched_events(chain=chain, candidates=candidates)
-        if all(event.observed.block_hash for event in matched):
-            return matched
-        # TransactionInfo 不携带 blockID，只有确实命中系统收款地址的块才需要补拉。
-        # 必须放在地址过滤之后：注册 USDT 后主网几乎每块都有 Transfer 日志，过滤前的
-        # candidates 恒为非空，按"有候选就补拉"等于每块都多打一次请求。原生扫描开启时
-        # 整块已在客户端缓存，这里直接复用、不再发请求。
-        block_hash = client.get_solid_block_id(block_number=block_number)
-        return [
-            (
-                event
-                if event.observed.block_hash
-                else ParsedTronTransferEvent(
-                    observed=replace(event.observed, block_hash=block_hash)
+        candidates: list[ParsedTronTransferEvent] = []
+        # 候选来自日志索引的交易：event_index 只是临时序号，命中后必须读回执换成正式序号。
+        indexed_events_by_tx: dict[str, list[ParsedTronTransferEvent]] = {}
+        for block_number, block in zip(
+            range(from_block, to_block + 1), blocks, strict=True
+        ):
+            block_hash = cls._extract_block_id(payload=block, chain=chain)
+            if tokens_by_address:
+                block_logs = logs_by_block[block_number]
+                if cls._token_logs_are_complete(
+                    block=block,
+                    block_hash=block_hash,
+                    logs=block_logs,
+                    tokens_by_address=tokens_by_address,
+                ):
+                    indexed_events = cls._parse_token_logs(
+                        chain=chain,
+                        logs=block_logs,
+                        block_number=block_number,
+                        block_hash=block_hash,
+                        block_timestamp_ms=cls._extract_block_timestamp_ms(
+                            payload=block, chain=chain
+                        ),
+                        tokens_by_address=tokens_by_address,
+                    )
+                    for event in indexed_events:
+                        indexed_events_by_tx.setdefault(
+                            event.observed.tx_hash, []
+                        ).append(event)
+                    candidates += indexed_events
+                else:
+                    candidates += cls._collect_block_receipt_events(
+                        client=client,
+                        chain=chain,
+                        block=block,
+                        block_number=block_number,
+                        block_hash=block_hash,
+                        tokens_by_address=tokens_by_address,
+                    )
+            if native_on_chain is not None:
+                candidates += cls._collect_block_native_transfers(
+                    chain=chain,
+                    block=block,
+                    block_number=block_number,
+                    block_hash=block_hash,
+                    native_on_chain=native_on_chain,
                 )
+
+        matched = cls.filter_matched_events(chain=chain, candidates=candidates)
+        events_by_block: dict[int, list[ParsedTronTransferEvent]] = {
+            block_number: [] for block_number in range(from_block, to_block + 1)
+        }
+        receipt_events_by_tx: dict[str, list[ParsedTronTransferEvent]] = {}
+        for event in matched:
+            tx_hash = event.observed.tx_hash
+            indexed_events = indexed_events_by_tx.get(tx_hash)
+            if indexed_events is None:
+                # 原生转账与整块回执解析出的候选已是最终数据。
+                events_by_block[event.observed.block].append(event)
+                continue
+            if tx_hash not in receipt_events_by_tx:
+                receipt_events_by_tx[tx_hash] = cls._load_receipt_events(
+                    client=client,
+                    chain=chain,
+                    indexed_events=indexed_events,
+                    tokens_by_address=tokens_by_address,
+                )
+            receipt_events = receipt_events_by_tx[tx_hash]
+            if receipt_events:
+                events_by_block[event.observed.block].append(
+                    receipt_events[event.observed.event_index]
+                )
+        return events_by_block
+
+    @classmethod
+    def _load_token_logs(
+        cls,
+        *,
+        client: TronHttpClient,
+        chain: Chain,
+        from_block: int,
+        to_block: int,
+        tokens_by_address: dict[str, CryptoOnChain],
+    ) -> dict[int, list[dict]]:
+        """拉取本段全部注册代币的 Transfer 日志并按块号分组，日志保持链上顺序。"""
+        logs_by_block: dict[int, list[dict]] = {
+            block_number: [] for block_number in range(from_block, to_block + 1)
+        }
+        if not tokens_by_address:
+            return logs_by_block
+        logs = client.get_event_logs(
+            from_block=from_block,
+            to_block=to_block,
+            contract_addresses=sorted(tokens_by_address),
+            topic0=TRC20_TRANSFER_TOPIC0_HEX,
+        )
+        for log in logs:
+            try:
+                logs_by_block[int(log["blockNumber"], 16)].append(log)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise TronClientError(f"invalid event log from {chain.code}") from exc
+        return logs_by_block
+
+    @classmethod
+    def _token_logs_are_complete(
+        cls,
+        *,
+        block: dict,
+        block_hash: str,
+        logs: list[dict],
+        tokens_by_address: dict[str, CryptoOnChain],
+    ) -> bool:
+        """对照固化整块判断本块的代币日志是否可信，不可信的块由调用方改读整块回执。
+
+        日志与整块可能来自不同节点。日志节点落后或缺事件索引时，会静默返回空结果而不
+        报错；直接采信就等于把有入账的块当空块越过，永久漏账。节点按块整体产出日志
+        （一块要么全有、要么全无），因此下列任一矛盾都足以暴露缺失：
+        1. 日志的 blockHash 与固化块不同：日志来自未固化的分叉。
+        2. 块内执行成功的代币 transfer / transferFrom 直接调用没有出现在日志里。
+        3. 块内有执行成功的合约交易却没有任何日志：代币可能由合约内部调用转出，整块交易
+           里看不出来，只能以回执为准。真没有代币转账的块也会落到这里，代价仅是多读
+           一次回执；主网几乎每块都有 USDT 转账，很少触发。
+        """
+        if any(cls._normalize_hex(log.get("blockHash")) != block_hash for log in logs):
+            return False
+        logged_tx_hashes = {
+            cls._normalize_hex(log.get("transactionHash")) for log in logs
+        }
+        for tx in block.get("transactions") or []:
+            contracts = (tx.get("raw_data") or {}).get("contract") or []
+            if not contracts or contracts[0].get("type") not in TVM_CONTRACT_TYPES:
+                continue
+            ret = tx.get("ret") or [{}]
+            if ret[0].get("contractRet") not in (None, "", "SUCCESS"):
+                continue
+            if not logs:
+                return False
+            call = (contracts[0].get("parameter") or {}).get("value") or {}
+            if not str(call.get("data") or "").startswith(TRC20_TRANSFER_SELECTORS):
+                continue
+            try:
+                contract_address = cls._event_address_to_base58(
+                    call.get("contract_address")
+                )
+            except ValueError:
+                continue
+            if (
+                contract_address in tokens_by_address
+                and cls._normalize_hex(tx.get("txID")) not in logged_tx_hashes
+            ):
+                return False
+        return True
+
+    @classmethod
+    def _parse_token_logs(
+        cls,
+        *,
+        chain: Chain,
+        logs: list[dict],
+        block_number: int,
+        block_hash: str,
+        block_timestamp_ms: int,
+        tokens_by_address: dict[str, CryptoOnChain],
+    ) -> list[ParsedTronTransferEvent]:
+        """把索引日志解析成候选；event_index 暂记「该交易的第几条有效代币转账」。
+
+        eth_getLogs 只给块级 logIndex，而持久幂等键用的是交易内日志序号，两者不可混用。
+        正式序号在命中后由 _load_receipt_events 从回执取得，临时序号仅用于对位。
+        """
+        events: list[ParsedTronTransferEvent] = []
+        event_count_by_tx: dict[str, int] = {}
+        for log in logs:
+            tx_id = cls._normalize_hex(log.get("transactionHash"))
+            event_index = event_count_by_tx.get(tx_id, 0)
+            event = cls._parse_raw_transfer_log(
+                chain=chain,
+                log=log,
+                tx_id=tx_id,
+                event_index=event_index,
+                block_number=block_number,
+                block_hash=block_hash,
+                timestamp_ms=block_timestamp_ms,
+                tokens_by_address=tokens_by_address,
             )
-            for event in matched
-        ]
+            if event is not None:
+                events.append(event)
+                event_count_by_tx[tx_id] = event_index + 1
+        return events
+
+    @classmethod
+    def _load_receipt_events(
+        cls,
+        *,
+        client: TronHttpClient,
+        chain: Chain,
+        indexed_events: list[ParsedTronTransferEvent],
+        tokens_by_address: dict[str, CryptoOnChain],
+    ) -> list[ParsedTronTransferEvent]:
+        """按交易读固化回执，返回与 indexed_events 逐条对位、带正式 event_index 的入账。
+
+        金额、地址与序号一律以回执为准。回执查不到、块号不符或内容与索引对不上，都说明
+        两次请求看到的链状态不一致，抛错停住游标、下一轮重扫。回执明确显示交易失败时
+        返回空列表：这类交易没有真实转账。
+        """
+        first = indexed_events[0].observed
+        info = client.get_transaction_info_by_id(first.tx_hash)
+        if (
+            not isinstance(info, dict)
+            or cls._normalize_hex(info.get("id")) != first.tx_hash
+            or info.get("blockNumber") != first.block
+        ):
+            raise TronClientError(
+                f"transaction info {first.tx_hash} unavailable from {chain.code}"
+            )
+        if not cls._transaction_info_succeeded(info):
+            return []
+        receipt_events = cls._parse_transaction_info_events(
+            chain=chain,
+            info=info,
+            expected_block_number=first.block,
+            block_hash=first.block_hash,
+            tokens_by_address=tokens_by_address,
+        )
+
+        def contents(events: list[ParsedTronTransferEvent]) -> list[tuple]:
+            return [
+                (
+                    event.observed.from_address,
+                    event.observed.to_address,
+                    event.observed.crypto.pk,
+                    event.observed.value,
+                )
+                for event in events
+            ]
+
+        if contents(receipt_events) != contents(indexed_events):
+            raise TronClientError(
+                f"event logs of {first.tx_hash} mismatch transaction info "
+                f"from {chain.code}"
+            )
+        return receipt_events
 
     @classmethod
     def _collect_block_native_transfers(
         cls,
         *,
-        client: TronHttpClient,
         chain: Chain,
+        block: dict,
         block_number: int,
+        block_hash: str,
         native_on_chain: CryptoOnChain,
     ) -> list[ParsedTronTransferEvent]:
-        """扫描单块内的原生 TRX TransferContract，产出入账候选（收款地址匹配由调用方统一做）。
+        """从固化整块解析原生 TRX TransferContract 候选（收款地址匹配由调用方统一做）。
 
-        Tron 上原生 TRX 转账走 TransferContract、不进 TVM、不 emit 事件，无法复用 TRC20
-        的事件接口，必须逐块读整块交易、按 to_address 匹配收款地址。成本为每块一次整块
-        拉取，O(blocks) 恒定、与收款地址数量无关。
+        Tron 上原生 TRX 转账走 TransferContract、不进 TVM、不 emit 事件，无法用日志查询，
+        只能读整块交易、按 to_address 匹配收款地址。
         """
-        payload = client.get_solid_block(block_number=block_number)
-        # 生产环境 getblockbynum 必返回 dict；非 dict 只会出现在 mock 场景，按"无交易"处理，
-        # 既不误扫，也不必为原生扫描给每个既有扫描器单测额外打桩。
-        if not isinstance(payload, dict):
-            return []
-        block_hash = cls._extract_block_id(payload=payload, chain=chain)
-        block_timestamp_ms = cls._extract_block_timestamp_ms(
-            payload=payload,
-            chain=chain,
-        )
-        transactions = payload.get("transactions") or []
-        if not isinstance(transactions, list) or not transactions:
-            return []
+        block_timestamp_ms = cls._extract_block_timestamp_ms(payload=block, chain=chain)
         candidates: list[ParsedTronTransferEvent] = []
-        for tx in transactions:
+        for tx in block.get("transactions") or []:
             candidates.extend(
                 cls._parse_native_transfers(
                     chain=chain,
@@ -491,41 +707,35 @@ class TronScanner:
             chain.reset_scan_cursor(latest_block)
 
     @classmethod
-    def _collect_block_events(
+    def _collect_block_receipt_events(
         cls,
         *,
         client: TronHttpClient,
         chain: Chain,
+        block: dict,
         block_number: int,
+        block_hash: str,
         tokens_by_address: dict[str, CryptoOnChain],
     ) -> list[ParsedTronTransferEvent]:
-        """逐块从 walletsolidity 读全部交易 receipt 的 raw log，解析注册代币的 Transfer 候选。
+        """读整块固化回执解析代币入账，用于日志索引不可信的块。
 
-        与固化头同一数据面：块已固化则 receipt 必可读，不存在 /v1 事件索引器
-        滞后导致"未索引被当作无事件"而漏账的问题。每块一次整块 receipt 拉取，
-        成本与代币数量无关。
+        固化头落后的节点对未固化块返回空列表，与空块无法区分。每笔交易都有一条
+        TransactionInfo，故要求回执覆盖块内全部交易，否则抛错停住游标、下一轮重扫。
         """
-        if not tokens_by_address:
-            return []
         infos = client.get_transaction_infos_by_block(block_number=block_number)
-        if not infos:
-            # 空 infos 有两种成因，且无法从响应本身区分：真·空块，或本次命中的
-            # TronGrid 后端节点固化头落后、该块尚未在此节点固化（实测对未固化块返回
-            # []）。若直接按空块推进游标，会越过一个可能尚未固化的块，导致该块内的
-            # TRC20 入账永久静默漏账。
-            # 只校验 blockID 可读还不够：校验请求可能被负载均衡到已固化该块的另一个
-            # 节点而通过。故以整块内容为准——每笔交易都有一条 TransactionInfo（实测
-            # 条数严格相等），块内有交易而 infos 为空说明 infos 来自落后节点，抛错中断
-            # 本轮、游标停在该块之前由下一轮重扫。整块在客户端内按块号缓存，blockID
-            # 校验与读取交易只发一次请求；Tron 主网几乎无空块，正常路径基本不触发。
-            payload = client.get_solid_block(block_number=block_number)
-            client.get_solid_block_id(block_number=block_number)
-            if isinstance(payload, dict) and payload.get("transactions"):
-                raise TronClientError(
-                    f"solid block {block_number} has transactions but no "
-                    f"transaction infos from {chain.code}"
-                )
-            return []
+        info_tx_hashes = {
+            cls._normalize_hex(info.get("id"))
+            for info in infos
+            if isinstance(info, dict)
+        }
+        if any(
+            cls._normalize_hex(tx.get("txID")) not in info_tx_hashes
+            for tx in block.get("transactions") or []
+        ):
+            raise TronClientError(
+                f"incomplete transaction infos of solid block {block_number} "
+                f"from {chain.code}"
+            )
         candidates: list[ParsedTronTransferEvent] = []
         for info in infos:
             candidates.extend(
@@ -533,10 +743,28 @@ class TronScanner:
                     chain=chain,
                     info=info,
                     expected_block_number=block_number,
+                    block_hash=block_hash,
                     tokens_by_address=tokens_by_address,
                 )
             )
         return candidates
+
+    @staticmethod
+    def _transaction_info_succeeded(info: dict) -> bool:
+        """交易是否执行成功；失败交易不会留下有效事件。
+
+        TransactionInfo.result 枚举只有 SUCESS（协议原文拼写，少一个 C）/FAILED 两值，
+        java-tron 按 proto3 语义对成功（默认值）省略该字段；只认 FAILED（或数字枚举 1）为
+        失败，防 include-defaults 网关输出 "SUCESS" 时整链静默漏账。
+        """
+        if str(info.get("result") or "").upper() in ("FAILED", "1"):
+            return False
+        receipt = info.get("receipt") or {}
+        return not isinstance(receipt, dict) or receipt.get("result") in (
+            None,
+            "",
+            "SUCCESS",
+        )
 
     @classmethod
     def _parse_transaction_info_events(
@@ -545,6 +773,7 @@ class TronScanner:
         chain: Chain,
         info: object,
         expected_block_number: int,
+        block_hash: str,
         tokens_by_address: dict[str, CryptoOnChain],
     ) -> list[ParsedTronTransferEvent]:
         """单条 TransactionInfo → 命中注册 TRC20 合约的 Transfer 入账候选列表。
@@ -565,19 +794,8 @@ class TronScanner:
             return []
         if block_number != expected_block_number or timestamp_ms <= 0:
             return []
-        # TransactionInfo.result 枚举只有 SUCESS（协议原文拼写，少一个 C）/FAILED
-        # 两值，java-tron 按 proto3 语义对成功（默认值）省略该字段；只认 FAILED
-        # （或数字枚举 1）为失败，防 include-defaults 网关输出 "SUCESS" 时整链
-        # 静默漏账。
-        top_level_result = str(info.get("result") or "").upper()
-        if top_level_result in ("FAILED", "1"):
+        if not cls._transaction_info_succeeded(info):
             return []
-        # revert 的交易不会留下有效事件；以 receipt.result 为准过滤非成功交易。
-        receipt = info.get("receipt") or {}
-        if isinstance(receipt, dict):
-            result = receipt.get("result")
-            if result not in (None, "", "SUCCESS"):
-                return []
         logs = info.get("log") or []
         if not isinstance(logs, list):
             return []
@@ -589,6 +807,7 @@ class TronScanner:
                 tx_id=tx_id,
                 event_index=event_index,
                 block_number=block_number,
+                block_hash=block_hash,
                 timestamp_ms=timestamp_ms,
                 tokens_by_address=tokens_by_address,
             )
@@ -605,13 +824,14 @@ class TronScanner:
         tx_id: str,
         event_index: int,
         block_number: int,
+        block_hash: str,
         timestamp_ms: int,
         tokens_by_address: dict[str, CryptoOnChain],
     ) -> ParsedTronTransferEvent | None:
         """单条 raw TVM log → TRC20 Transfer 入账候选；非 Transfer / 非注册代币跳过。
 
-        log.address 是 20 字节 hex（无 41 前缀）、topics 为 64 位 hex；按 topic0
-        自行识别 Transfer 事件。block_hash 由调用方在确认本块有候选后统一回填。
+        log.address 是 20 字节 hex（无 41 前缀）、topics 为 64 位 hex，eth_getLogs 的
+        日志另带 0x 前缀；按 topic0 自行识别 Transfer 事件。
         """
         if not isinstance(log, dict):
             return None
@@ -667,7 +887,7 @@ class TronScanner:
                 amount=value.scaleb(-token.decimals),
                 timestamp=timestamp_ms // 1000,
                 datetime=occurred_at,
-                block_hash="",
+                block_hash=block_hash,
                 source="tron-scan",
             )
         )

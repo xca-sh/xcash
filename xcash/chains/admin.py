@@ -297,8 +297,8 @@ class ChainAdmin(ModelAdmin):
                 "classes": ("tab",),
                 "fields": ("rpc", "tron_api_key"),
                 "description": _(
-                    "RPC 可留空，默认使用 TronGrid；填写兼容 TronGrid HTTP 接口的第三方节点"
-                    "地址后改用该节点，且不会向其发送 Tron API Key。启用 Tron 链始终需要"
+                    "RPC 可留空，默认使用 TronGrid；填写第三方节点地址后改用该节点（须兼容 "
+                    "TronGrid HTTP 接口，且同一地址支持 eth_getLogs），且不会向其发送 Tron API Key。启用 Tron 链始终需要"
                     "填写 Tron API Key。"
                 ),
             },

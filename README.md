@@ -199,7 +199,7 @@ docker compose exec django python manage.py reset_totp admin
 
 ### 4. 配置并启用公链
 
-登录管理后台，进入 **区块链 → 公链**：EVM 链填写 RPC 地址（推荐 [QuickNode](https://www.quicknode.com/)、[Alchemy](https://www.alchemy.com/) 或 [Infura](https://www.infura.io/)），Tron 填写 [TronGrid](https://www.trongrid.io/) API Key（必填；如需改用兼容 TronGrid HTTP 接口的第三方节点，例如 [dRPC](https://drpc.org/)，再填写 RPC 地址），然后勾选「启用」。
+登录管理后台，进入 **区块链 → 公链**：EVM 链填写 RPC 地址（推荐 [QuickNode](https://www.quicknode.com/)、[Alchemy](https://www.alchemy.com/) 或 [Infura](https://www.infura.io/)），Tron 填写 [TronGrid](https://www.trongrid.io/) API Key（必填；如需改用兼容 TronGrid HTTP 接口、且同一地址支持 `eth_getLogs` 的第三方节点，例如 [dRPC](https://drpc.org/)，再填写 RPC 地址），然后勾选「启用」。
 
 ### 5. 为系统钱包准备 Gas
 

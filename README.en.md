@@ -200,7 +200,7 @@ docker compose exec django python manage.py reset_totp admin
 
 ### 4. Configure and enable chains
 
-Log in to the admin panel and go to **Block Chain → Chains**: fill in an RPC endpoint for each EVM chain (recommended: [QuickNode](https://www.quicknode.com/), [Alchemy](https://www.alchemy.com/) or [Infura](https://www.infura.io/)) and a [TronGrid](https://www.trongrid.io/) API key for Tron (required; to use a third-party node compatible with the TronGrid HTTP API, such as [dRPC](https://drpc.org/), also fill in its RPC endpoint), then tick *Enabled*.
+Log in to the admin panel and go to **Block Chain → Chains**: fill in an RPC endpoint for each EVM chain (recommended: [QuickNode](https://www.quicknode.com/), [Alchemy](https://www.alchemy.com/) or [Infura](https://www.infura.io/)) and a [TronGrid](https://www.trongrid.io/) API key for Tron (required; to use a third-party node that is compatible with the TronGrid HTTP API and serves `eth_getLogs` at the same URL, such as [dRPC](https://drpc.org/), also fill in its RPC endpoint), then tick *Enabled*.
 
 ### 5. Fund the system wallet
 
