@@ -484,12 +484,26 @@ class TronScanner:
     ) -> list[ParsedTronTransferEvent]:
         """按交易读固化回执，返回与 indexed_events 逐条对位、带正式 event_index 的入账。
 
+        节点的交易哈希索引可能只保留最近几天（dRPC 实测 3.5 天内可查，约 14 天前返回空对象），
+        停扫较久后追赶时按哈希查不到，改从该块的整块回执中取；整块回执不受此限制。
+
         金额、地址与序号一律以回执为准。回执查不到、块号不符或内容与索引对不上，都说明
         两次请求看到的链状态不一致，抛错停住游标、下一轮重扫。回执明确显示交易失败时
         返回空列表：这类交易没有真实转账。
         """
         first = indexed_events[0].observed
         info = client.get_transaction_info_by_id(first.tx_hash)
+        if info == {}:
+            infos = client.get_transaction_infos_by_block(block_number=first.block)
+            info = next(
+                (
+                    item
+                    for item in infos
+                    if isinstance(item, dict)
+                    and cls._normalize_hex(item.get("id")) == first.tx_hash
+                ),
+                None,
+            )
         if (
             not isinstance(info, dict)
             or cls._normalize_hex(info.get("id")) != first.tx_hash

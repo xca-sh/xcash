@@ -2369,6 +2369,8 @@ class TronScannerTests(TestCase):
         )
         serve_tron_blocks(client, infos=[info])
         client.get_transaction_info_by_id.side_effect = None
+        client.get_transaction_infos_by_block.side_effect = None
+        client.get_transaction_infos_by_block.return_value = []
         for bad_info in (
             {},
             {**info, "id": "b" * 64},
@@ -2389,6 +2391,42 @@ class TronScannerTests(TestCase):
                 self.chain.refresh_from_db()
                 self.assertEqual(self.chain.scan_cursor_block, 123455)
                 self.assertFalse(Transfer.objects.exists())
+
+    @patch("chains.service.TransferService.enqueue_processing")
+    @patch("tron.scanner.TronHttpClient")
+    def test_receipt_missing_from_hash_index_is_read_from_block(
+        self, client_cls, _enqueue_processing_mock
+    ):
+        # 节点的交易哈希索引只保留最近几天：停扫较久后追赶时按哈希查到空对象，必须改从
+        # 整块回执取，否则位点会永远卡在第一笔命中上。
+        from tron.scanner import TronScanner
+
+        self._create_vault_slot()
+        self.chain.reset_scan_cursor(123455)
+        client = client_cls.return_value
+        client.get_latest_solid_block_number.return_value = 123456
+        serve_tron_blocks(
+            client,
+            infos=[
+                self._transaction_info(
+                    tx_id="a" * 64,
+                    logs=[
+                        {"topics": [], "data": ""},
+                        self._trc20_transfer_log(
+                            to_address=self.watch_address, value=1
+                        ),
+                    ],
+                )
+            ],
+        )
+        client.get_transaction_info_by_id.side_effect = None
+        client.get_transaction_info_by_id.return_value = {}
+
+        TronScanner.scan_chain(chain=self.chain)
+
+        self.assertEqual(Transfer.objects.get().event_index, 1)
+        self.chain.refresh_from_db()
+        self.assertEqual(self.chain.scan_cursor_block, 123456)
 
     @patch("chains.service.TransferService.enqueue_processing")
     @patch("tron.scanner.TronHttpClient")
