@@ -295,7 +295,23 @@ class ChainAdmin(ModelAdmin):
             "Tron",
             {
                 "classes": ("tab",),
-                "fields": ("tron_api_key",),
+                "fields": ("rpc", "tron_api_key"),
+                "description": _(
+                    "RPC 可留空，默认使用 TronGrid；填写兼容 TronGrid HTTP 接口的第三方节点"
+                    "地址后改用该节点，且不会向其发送 Tron API Key。启用 Tron 链始终需要"
+                    "填写 Tron API Key。"
+                ),
+            },
+        ),
+    )
+    # 新建时链类型未定，两类链的字段放在同一分组：rpc 为共用字段，分两组会渲染出
+    # 两个同名输入框，提交时后一个的空值会覆盖前一个。
+    new_chain_fieldsets = (
+        (
+            "EVM / Tron",
+            {
+                "classes": ("tab",),
+                "fields": ("rpc", "evm_log_max_block_range", "tron_api_key"),
             },
         ),
     )
@@ -324,8 +340,7 @@ class ChainAdmin(ModelAdmin):
         if obj is None:
             return (
                 *self.base_fieldsets,
-                *self.evm_fieldsets,
-                *self.tron_fieldsets,
+                *self.new_chain_fieldsets,
             )
         if obj.type == ChainType.EVM:
             return (*self.base_fieldsets, *self.evm_fieldsets, *self.scanner_fieldsets)

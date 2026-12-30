@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import traceback
 from datetime import timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -540,6 +541,51 @@ class TronHttpClientTests(SimpleTestCase):
 
         with self.assertRaisesMessage(TronClientError, "from tron-mainnet"):
             TronHttpClient(chain=chain).get_latest_solid_block_number()
+
+    @patch("tron.client.http_client.get")
+    def test_custom_rpc_is_used_without_leaking_trongrid_key(self, get_mock):
+        # 配了自定义节点就走该节点，且 TronGrid 密钥不得发给第三方；未配置时行为不变。
+        get_mock.return_value.json.return_value = {
+            "block_header": {"raw_data": {"number": 1}}
+        }
+        cases = (
+            ("", "https://api.trongrid.io", "grid-key"),
+            ("https://api.trongrid.io/", "https://api.trongrid.io", "grid-key"),
+            ("https://node.test/tron/token/", "https://node.test/tron/token", None),
+        )
+        for rpc, expected_base, expected_key in cases:
+            with self.subTest(rpc=rpc):
+                chain = Chain(code=ChainCode.Tron, rpc=rpc, tron_api_key="grid-key")
+                TronHttpClient(chain=chain).get_latest_solid_block_number()
+
+                self.assertEqual(
+                    get_mock.call_args.args[0],
+                    f"{expected_base}/walletsolidity/getnowblock",
+                )
+                self.assertEqual(
+                    get_mock.call_args.kwargs["headers"].get("TRON-PRO-API-KEY"),
+                    expected_key,
+                )
+
+    @patch("tron.client._TRON_HTTP_RETRY_BACKOFF_SECONDS", (0,))
+    @patch("tron.client.http_client.get")
+    def test_http_failure_never_exposes_rpc_url(self, get_mock):
+        # 第三方节点密钥在 URL 里：重试日志、异常文本与 traceback 都不得出现它。
+        chain = Chain(code=ChainCode.Tron, rpc="https://node.test/tron/secret-token")
+        request = httpx.Request("GET", f"{chain.rpc}/walletsolidity/getnowblock")
+        for status_code in (429, 401):
+            with self.subTest(status_code=status_code):
+                get_mock.return_value = httpx.Response(status_code, request=request)
+                with (
+                    patch("tron.client.logger") as logger_mock,
+                    self.assertRaises(TronClientError) as caught,
+                ):
+                    TronHttpClient(chain=chain).get_latest_solid_block_number()
+
+                self.assertIn(f"HTTP {status_code}", str(caught.exception))
+                exposed = "".join(traceback.format_exception(caught.exception))
+                self.assertNotIn("secret-token", exposed)
+                self.assertNotIn("secret-token", str(logger_mock.mock_calls))
 
     @patch("tron.client.http_client.get")
     def test_get_latest_solid_block_number_reads_block_header_number(self, get_mock):

@@ -69,7 +69,7 @@ docker compose up -d
 
 Встроенный Caddy слушает `127.0.0.1:6688`; направьте на него свой обратный прокси (Nginx, Caddy, …) для TLS. При первом запуске создаётся учётная запись администратора `admin` с паролем, случайно сгенерированным `init_env.sh`: скрипт выводит его один раз и сохраняет в `.env` как `DJANGO_DEFAULT_SUPERUSER_PASSWORD`, поэтому **сохраните его в менеджер паролей**. Затем в админ-панели:
 
-1. Укажите RPC-эндпоинты нужных сетей (QuickNode / Alchemy / Infura; для Tron — API-ключ TronGrid) и включите их.
+1. Укажите RPC-эндпоинты нужных сетей (QuickNode / Alchemy / Infura; для Tron — API-ключ TronGrid и, при желании, совместимый сторонний узел) и включите их.
 2. Пополните системный кошелёк небольшим количеством газа в каждой включённой сети (для Tron нужна энергия).
 3. Создайте проект, задайте адреса приёма и подключитесь через [REST API](API.ru.md).
 
@@ -200,7 +200,7 @@ docker compose exec django python manage.py reset_totp admin
 
 ### 4. Настройте и включите сети
 
-Войдите в админ-панель и откройте **Блокчейн → Сети**: укажите RPC-эндпоинт для каждой EVM-сети (рекомендуются [QuickNode](https://www.quicknode.com/), [Alchemy](https://www.alchemy.com/) или [Infura](https://www.infura.io/)) и API-ключ [TronGrid](https://www.trongrid.io/) для Tron, затем отметьте *Включено*.
+Войдите в админ-панель и откройте **Блокчейн → Сети**: укажите RPC-эндпоинт для каждой EVM-сети (рекомендуются [QuickNode](https://www.quicknode.com/), [Alchemy](https://www.alchemy.com/) или [Infura](https://www.infura.io/)) и API-ключ [TronGrid](https://www.trongrid.io/) для Tron (обязателен; чтобы использовать сторонний узел, совместимый с HTTP API TronGrid, например [dRPC](https://drpc.org/), укажите также его RPC-эндпоинт), затем отметьте *Включено*.
 
 ### 5. Пополните системный кошелёк
 

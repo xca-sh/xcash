@@ -210,10 +210,14 @@ class Chain(models.Model):
 
     @property
     def tron_base_url(self) -> str:
-        """Tron HTTP 网关地址：测试网走 Nile、否则主网。仅 Tron 链有意义。
+        """Tron HTTP 网关地址，仅 Tron 链有意义。
 
-        按 is_testnet 动态选址，不落库成字段——全网就这两套端点，无需运维逐链配置。
+        填了 rpc 就用它（兼容 TronGrid HTTP 接口的第三方节点，如 dRPC），否则按
+        is_testnet 走 TronGrid 的 Nile / 主网。末尾斜杠去掉，避免与接口路径拼出双斜杠。
         """
+        custom_url = self.rpc.strip().rstrip("/")
+        if custom_url:
+            return custom_url
         return TRON_TESTNET_BASE_URL if self.is_testnet else TRON_MAINNET_BASE_URL
 
     def vault_slot_contract_addresses(self) -> VaultSlotContractAddresses:

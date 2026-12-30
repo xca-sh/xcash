@@ -68,7 +68,7 @@ docker compose up -d
 
 内置 Caddy 监听 `127.0.0.1:6688`，用你的反向代理（Nginx、Caddy 等）转发流量并配置 TLS。首次启动会创建后台账号 `admin`，其密码由 `init_env.sh` 随机生成——脚本执行完会打印一次，同时保存在 `.env` 的 `DJANGO_DEFAULT_SUPERUSER_PASSWORD`，**请存入密码管理器**。然后在管理后台完成三步：
 
-1. 为需要使用的公链填写 RPC 节点（QuickNode / Alchemy / Infura；Tron 填写 TronGrid API Key）并启用。
+1. 为需要使用的公链填写 RPC 节点（QuickNode / Alchemy / Infura；Tron 填写 TronGrid API Key，也可另填兼容的第三方节点）并启用。
 2. 为系统钱包在每条启用的链上充值少量 Gas（Tron 需准备能量）。
 3. 创建项目、设置收款地址，通过 [REST API](API.md) 完成对接。
 
@@ -199,7 +199,7 @@ docker compose exec django python manage.py reset_totp admin
 
 ### 4. 配置并启用公链
 
-登录管理后台，进入 **区块链 → 公链**：EVM 链填写 RPC 地址（推荐 [QuickNode](https://www.quicknode.com/)、[Alchemy](https://www.alchemy.com/) 或 [Infura](https://www.infura.io/)），Tron 填写 [TronGrid](https://www.trongrid.io/) API Key，然后勾选「启用」。
+登录管理后台，进入 **区块链 → 公链**：EVM 链填写 RPC 地址（推荐 [QuickNode](https://www.quicknode.com/)、[Alchemy](https://www.alchemy.com/) 或 [Infura](https://www.infura.io/)），Tron 填写 [TronGrid](https://www.trongrid.io/) API Key（必填；如需改用兼容 TronGrid HTTP 接口的第三方节点，例如 [dRPC](https://drpc.org/)，再填写 RPC 地址），然后勾选「启用」。
 
 ### 5. 为系统钱包准备 Gas
 

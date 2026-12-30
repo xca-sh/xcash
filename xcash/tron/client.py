@@ -8,6 +8,7 @@ import structlog
 from django.conf import settings
 
 from chains.constants import TRON_MAINNET_BASE_URL
+from chains.constants import TRON_TESTNET_BASE_URL
 from common import http_client
 
 logger = structlog.get_logger()
@@ -21,8 +22,19 @@ class TronClientError(RuntimeError):
     """Tron HTTP 客户端异常。"""
 
 
+def describe_http_error(exc: Exception) -> str:
+    """把 HTTP 异常概括成可写日志的文本，只含状态码或异常类名。
+
+    第三方节点的密钥通常就在 URL 路径里，而 httpx 的异常文本会带完整 URL，
+    因此不能把 str(exc) 写进日志、异常信息或 Chain.scan_last_error。
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return type(exc).__name__
+
+
 class TronHttpClient:
-    # 主网地址作为兜底；真实 Chain 走 chain.tron_base_url（按 is_testnet 选 Nile/主网）。
+    # 主网地址作为兜底；真实 Chain 走 chain.tron_base_url（自定义 RPC 优先）。
     BASE_URL = TRON_MAINNET_BASE_URL
 
     def __init__(self, *, chain):
@@ -41,7 +53,9 @@ class TronHttpClient:
             "Accept": "application/json",
             "Content-Type": "application/json",
         }
-        if self.chain.tron_api_key:
+        # tron_api_key 是 TronGrid 的密钥，只发给 TronGrid；自定义节点不得收到它。
+        is_trongrid = self.base_url in (TRON_MAINNET_BASE_URL, TRON_TESTNET_BASE_URL)
+        if is_trongrid and self.chain.tron_api_key:
             headers["TRON-PRO-API-KEY"] = self.chain.tron_api_key
         return headers
 
@@ -70,6 +84,9 @@ class TronHttpClient:
 
         非瞬时错误（4xx 客户端错误）立即上抛，瞬时错误（5xx / 429 / 网络层超时 / 连接）
         按 _TRON_HTTP_RETRY_BACKOFF_SECONDS 退避重试，最多尝试 3 次。
+
+        上抛时一律 from None 切断异常链：原始 httpx 异常带完整 URL（可能含节点密钥），
+        保留它会让 logger.exception 的 traceback 把密钥打进日志。
         """
         last_exc: Exception | None = None
         max_attempts = len(_TRON_HTTP_RETRY_BACKOFF_SECONDS) + 1
@@ -103,7 +120,9 @@ class TronHttpClient:
                     )
             except Exception as exc:  # noqa: BLE001
                 if not self._is_retriable_http_error(exc):
-                    raise TronClientError(f"{request_label} from {chain_code}") from exc
+                    raise TronClientError(
+                        f"{request_label} from {chain_code}: {describe_http_error(exc)}"
+                    ) from None
                 last_exc = exc
                 if attempt == max_attempts - 1:
                     break
@@ -114,7 +133,7 @@ class TronHttpClient:
                     request=request_label,
                     attempt=attempt + 1,
                     backoff_seconds=backoff_seconds,
-                    error=str(exc),
+                    error=describe_http_error(exc),
                 )
                 time.sleep(backoff_seconds)
             else:
@@ -123,8 +142,9 @@ class TronHttpClient:
                 except httpx.HTTPStatusError as exc:
                     if not self._is_retriable_http_error(exc):
                         raise TronClientError(
-                            f"{request_label} from {chain_code}"
-                        ) from exc
+                            f"{request_label} from {chain_code}: "
+                            f"{describe_http_error(exc)}"
+                        ) from None
                     last_exc = exc
                     if attempt == max_attempts - 1:
                         break
@@ -135,13 +155,15 @@ class TronHttpClient:
                         request=request_label,
                         attempt=attempt + 1,
                         backoff_seconds=backoff_seconds,
-                        error=str(exc),
+                        error=describe_http_error(exc),
                     )
                     time.sleep(backoff_seconds)
                 else:
                     return response
 
-        raise TronClientError(f"{request_label} from {chain_code}") from last_exc
+        raise TronClientError(
+            f"{request_label} from {chain_code}: {describe_http_error(last_exc)}"
+        ) from None
 
     def get_energy_fee(self) -> int:
         """读取当前 sun/Energy 单价；缺失或异常时拒绝构造能量预算。"""
